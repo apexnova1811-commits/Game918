@@ -75,13 +75,14 @@ function buildRoad(){
   for(const x of[-2.4,2.4]){const p=new T.Mesh(new T.BoxGeometry(.25,3,.25),mat(0x8a9099));p.position.set(x,1.5,0);g.add(p)}
   root.add(g);const v=document.createElement('video');v.muted=v.loop=v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';
   const vt=new T.VideoTexture(v);vt.encoding=T.sRGBEncoding;vt.minFilter=T.LinearFilter;vt.generateMipmaps=false;
-  const bd={g,face,cv,tex,v,k:-1};
-  v.addEventListener('playing',()=>{const a=v.videoWidth/v.videoHeight||16/9;face.material.map=vt;face.scale.set(Math.min(1,a*3.94/7),Math.min(1,7/(a*3.94)),1)});
+  const bd={g,face,frame,cv,tex,v,k:-1};
+  v.addEventListener('playing',()=>{const a=v.videoWidth/v.videoHeight||16/9;face.material.map=vt;let h=Math.min(7,Math.sqrt(28/a)),w=h*a;if(w>8){w=8;h=w/a}fit(bd,w,h)});
   return bd});
+ function fit(b,w,h){b.face.scale.set(w/7,h/3.94,1);b.frame.scale.set((w+.3)/7.3,(h+.3)/4.24,1);b.face.position.y=b.frame.position.y=3+(h+.3)/2}
  const ADS=7; // video ad1.mp4 ... ad7.mp4 nằm cạnh index.html
  function draw(b,k){const c=b.cv.getContext('2d');c.fillStyle=['#c8102e','#0d3f8f','#111317','#d97a1e'][k%4];c.fillRect(0,0,1024,576);
   c.fillStyle='#fff';c.textAlign='center';c.font='800 96px system-ui';c.fillText('QUẢNG CÁO',512,290);c.font='600 52px system-ui';c.fillText('Biển số '+(k+1),512,390);b.tex.needsUpdate=true;b.k=k;
-  b.face.material.map=b.tex;b.face.scale.set(1,1,1);b.v.src='ad'+(k%ADS+1)+'.mp4'}
+  b.face.material.map=b.tex;fit(b,7,3.94);b.v.src='ad'+(k%ADS+1)+'.mp4'}
  function place(odo){const first=Math.max(0,Math.floor((odo-165)/500));
   for(let n=0;n<2;n++){const k=first+n,b=boards[k%2],side=k%2?-1:1,at=Math.round((500*k+105)/30)*30+15;if(b.k!==k)draw(b,k);
    b.g.position.set(side*11.8,0,at-odo);b.g.rotation.y=Math.PI+side*.22;
