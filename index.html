@@ -62,6 +62,27 @@ addEventListener('error',e=>{const t=e.target&&e.target.src?'Không tải đư�
  let d=document.getElementById('err');if(!d){d=document.createElement('div');d.id='err';d.style.cssText='position:fixed;left:8px;right:8px;bottom:8px;z-index:99;padding:8px;border-radius:8px;background:#a00d;color:#fff;font:13px system-ui';(document.body||document.documentElement).appendChild(d)}d.textContent=t},true);
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ===== ĐƯỜNG ĐÈO: uốn hình ảnh theo quãng đường (va chạm, điểm số giữ nguyên) =====
+const ROAD={value:new THREE.Vector4(0,0,0,0)}; // x: quãng đường, w: bật/tắt
+THREE.Material.prototype.onBeforeCompile=function(sh){sh.uniforms.uRoad=ROAD};
+THREE.ShaderChunk.common+=`
+uniform vec4 uRoad;
+vec4 roadBend(vec4 p){float s=uRoad.x,z=p.z,k=6.2831853/3000.0,a=5.0*k,b=11.0*k,c=9.0*k,d=17.0*k;
+ p.x+=uRoad.w*(14.0*(sin(a*(s+z))-sin(a*s)-a*cos(a*s)*z)+4.0*(sin(b*(s+z))-sin(b*s)-b*cos(b*s)*z));
+ p.y+=uRoad.w*(4.0*(sin(c*(s+z))-sin(c*s)-c*cos(c*s)*z)+1.5*(sin(d*(s+z))-sin(d*s)-d*cos(d*s)*z));
+ return p;}
+`;
+THREE.ShaderChunk.project_vertex=`vec4 wPos=vec4(transformed,1.0);
+#ifdef USE_INSTANCING
+wPos=instanceMatrix*wPos;
+#endif
+vec4 mvPosition=viewMatrix*roadBend(modelMatrix*wPos);
+gl_Position=projectionMatrix*mvPosition;`;
+THREE.ShaderLib.sprite.vertexShader=THREE.ShaderLib.sprite.vertexShader.replace('modelViewMatrix * vec4( 0.0, 0.0, 0.0, 1.0 )','viewMatrix * roadBend( modelMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) )');
+// đang uốn thì không cắt bỏ vật ngoài khung theo vị trí gốc
+for(const n of['intersectsObject','intersectsSprite']){const f=THREE.Frustum.prototype[n];THREE.Frustum.prototype[n]=function(o){return ROAD.value.w>0||f.call(this,o)}}
+</script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script>
@@ -88,9 +109,9 @@ function scatter(root,url,geo,count,step,make){const im=new T.InstancedMesh(geo,
  return odo=>{const first=Math.floor((odo-30)/step);if(first!==last){last=first;let n=0;for(let i=first;i<first+count;i++)for(const side of[-1,1]){const m=make(i,side,i*step);o.position.set(side*m.x,0,m.z-first*step);o.rotation.y=m.r;o.scale.set(m.w,m.h,m.w);o.updateMatrix();im.setMatrixAt(n++,o.matrix)}im.instanceMatrix.needsUpdate=true}im.position.z=first*step-odo}}
 function buildRoad(){
  const root=new T.Group(),move=new T.Group();root.add(move);
- const flat=(w,c,x,y)=>{const m=new T.Mesh(new T.PlaneGeometry(w,700),mat(c));m.rotation.x=-Math.PI/2;m.position.set(x,y,250);root.add(m);return m};
+ const flat=(w,c,x,y)=>{const m=new T.Mesh(new T.PlaneGeometry(w,700,1,175),mat(c));m.rotation.x=-Math.PI/2;m.position.set(x,y,250);root.add(m);return m};
  flat(14,0x3a3d45,0,0);const soil=tx(ART.s);soil.wrapS=soil.wrapT=T.RepeatWrapping;soil.repeat.set(50,700/6);flat(300,0xffffff,0,-.05).material=new T.MeshBasicMaterial({map:soil,color:0xdddddd});
- for(const x of[-6.6,6.6]){flat(.2,0xf0f0e8,x,.01);const rail=new T.Mesh(new T.BoxGeometry(.15,.3,700),mat(0xb8bec6));rail.position.set(x*1.04,.7,250);root.add(rail)}
+ for(const x of[-6.6,6.6]){flat(.2,0xf0f0e8,x,.01);const rail=new T.Mesh(new T.BoxGeometry(.15,.3,700,1,1,175),mat(0xb8bec6));rail.position.set(x*1.04,.7,250);root.add(rail)}
  const N=7,o=new T.Object3D();
  function many(geo,color,list){const im=new T.InstancedMesh(geo,mat(color),list.length*N);let k=0;
   for(let n=-2;n<N-2;n++)for(const[x,y,z,s=1]of list){o.position.set(x,y,z+n*TILE);o.scale.setScalar(s);o.updateMatrix();im.setMatrixAt(k++,o.matrix)}im.frustumCulled=false;move.add(im)}
@@ -623,7 +644,7 @@ home=function(){endRun();open=false;home0();const c=el('div','',ui,'corner');con
 var NEWS_ID='2027-01-01g-xeduong',newsSeen=false;
 function unseen(){if(newsSeen)return false;try{return localStorage.getItem('news918')!==NEWS_ID}catch(e){return true}}
 function seen(){newsSeen=true;try{localStorage.setItem('news918',NEWS_ID)}catch(e){}}
-function whatsNew(){const p=panel('Có gì mới');for(const t of['🚦 Chế độ đua: bật hoặc tắt xe trên đường','🚘 Chơi online: thấy đúng xe và màu sơn của bạn bè','🗺️ Chọn 5 map trong màn Chơi online (trong phòng thì chủ phòng chọn)','🛠️ Sửa lỗi va chạm dù không chạm xe nào','🏁 Chế độ đua trong Chơi online: đua với bạn hoặc đua với bot','📣 Còi mới: giữ để bấm, mỗi xe một tiếng','🔥 Vụ nổ có sức ép, xe nổ xong cháy đen','🚗 Xe khác đầm hơn, móp nặng thì bốc khói và dừng lại','⭐ Né sát ăn điểm','🎬 Quay chậm, rung màn hình và tia lửa','🛠️ Sửa lỗi vô lăng không tự trả về','🌐 Chơi online cùng bạn bè','💥 Va chạm chân thật hơn: móp, văng, lật, cháy nổ','⚖️ Mỗi xe một tải trọng','🚗 Xe trên đường chuyển động tự nhiên hơn','🛡️ Xe của bạn bền hơn','✨ Màn hình tải và menu mới','📱 Chơi trên điện thoại mượt hơn'])el('h3',t,p);back(p)}
+function whatsNew(){const p=panel('Có gì mới');for(const t of['⛰️ Kiểu đường mới: đèo núi uốn lượn, chọn trong màn Chơi online','🚦 Chế độ đua: bật hoặc tắt xe trên đường','🚘 Chơi online: thấy đúng xe và màu sơn của bạn bè','🗺️ Chọn 5 map trong màn Chơi online (trong phòng thì chủ phòng chọn)','🛠️ Sửa lỗi va chạm dù không chạm xe nào','🏁 Chế độ đua trong Chơi online: đua với bạn hoặc đua với bot','📣 Còi mới: giữ để bấm, mỗi xe một tiếng','🔥 Vụ nổ có sức ép, xe nổ xong cháy đen','🚗 Xe khác đầm hơn, móp nặng thì bốc khói và dừng lại','⭐ Né sát ăn điểm','🎬 Quay chậm, rung màn hình và tia lửa','🛠️ Sửa lỗi vô lăng không tự trả về','🌐 Chơi online cùng bạn bè','💥 Va chạm chân thật hơn: móp, văng, lật, cháy nổ','⚖️ Mỗi xe một tải trọng','🚗 Xe trên đường chuyển động tự nhiên hơn','🛡️ Xe của bạn bền hơn','✨ Màn hình tải và menu mới','📱 Chơi trên điện thoại mượt hơn'])el('h3',t,p);back(p)}
 function thanks(){const p=panel('Lời cảm ơn');el('div','Cảm ơn các tác giả đã chia sẻ model để game này có thể thành hình.',p);
  for(const[a,b]of[
  ['Porsche 918 Spyder','“2014 - Porsche 918 Spyder (Rigged) | Mid-Poly” của UniBlend (sketchfab.com/UniBlend), CC BY 4.0 (creativecommons.org/licenses/by/4.0). Đã chỉnh cỡ, màu và ánh sáng.'],
@@ -690,7 +711,7 @@ function netJoin(code){netLeave();NET.host=false;NET.room=code.toUpperCase().rep
 addEventListener('pagehide',netLeave);
 let netLast=performance.now();
 (function net(){requestAnimationFrame(net);const now=performance.now(),dt=Math.min(.1,(now-netLast)/1000);netLast=now;if(!NET.room)return;const live=state==='play'||state==='pause'||state==='over';
- if(now-NET.sent>(live?150:1000)){NET.sent=now;fetch(roomURL(ST.id),{method:'PUT',body:JSON.stringify({x:+carX().toFixed(2),o:+G.odo.toFixed(1),p:+G.psi.toFixed(3),v:state==='play'?+G.v.toFixed(1):0,b:G.boom?+G.boom.t.toFixed(1):0,d:Math.round(G.dmg),n:ST.name||'',j:NET.joined,h:live?0:1,c:CFG.car,k:CFG.car===1?CFG.lpaint:CFG.paint,mp:mapNow,hs:NET.host?1:0,r:typeof raceNet==='function'?raceNet():undefined})}).catch(()=>{NET.err=true})}
+ if(now-NET.sent>(live?150:1000)){NET.sent=now;fetch(roomURL(ST.id),{method:'PUT',body:JSON.stringify({x:+carX().toFixed(2),o:+G.odo.toFixed(1),p:+G.psi.toFixed(3),v:state==='play'?+G.v.toFixed(1):0,b:G.boom?+G.boom.t.toFixed(1):0,d:Math.round(G.dmg),n:ST.name||'',j:NET.joined,h:live?0:1,c:CFG.car,k:CFG.car===1?CFG.lpaint:CFG.paint,mp:mapNow,rd:roadNow,hs:NET.host?1:0,r:typeof raceNet==='function'?raceNet():undefined})}).catch(()=>{NET.err=true})}
  let info='Phòng '+NET.room+(NET.err?' · lỗi kết nối':'');
  for(const p of NET.peers.values()){const d=p.d,age=(now-p.at)/1000,on=live&&p.at&&age<4&&!d.h,who=String(d.n||'Bạn bè').slice(0,16);if(who!==p.who)nameTag(p,who);if(!on){p.g.visible=false;continue}
   const z=d.o+d.v*Math.cos(d.p)*PACE*Math.min(age,.5)-G.odo,k=1-Math.exp(-dt*10);
@@ -909,15 +930,31 @@ function hostId(){if(NET.host)return ST.id;const now=performance.now(),live=[...
  let id=ST.id,j=NET.joined;for(const[i,p]of live){const t=p.d.j||0;if(t<j||(t===j&&i<id)){id=i;j=t}}return id}
 const isHost=()=>!NET.room||hostId()===ST.id;
 function pickMap(i){if(!isHost())return;myMap=i;save('map918',i);applyMap(i);NET.sent=0}
-function roomMap(id,d){if(MAPS[d.mp]&&mapNow!==d.mp&&hostId()===id)applyMap(d.mp)}
-function mapButtons(){const r=ui.querySelector('.maps');if(!r)return;const host=isHost();[...r.children].forEach((b,i)=>{b.disabled=!host;b.className=mapNow===i?'on':''});
+function roomMap(id,d){if(hostId()!==id)return;if(MAPS[d.mp]&&mapNow!==d.mp)applyMap(d.mp);const rd=d.rd===1?1:0;if(rd!==roadNow)applyRoad(rd)}
+function mapButtons(){const q=ui.querySelector('.roads');if(q)[...q.children].forEach((b,i)=>{b.disabled=!isHost();b.className=roadNow===i?'on':''});
+ const r=ui.querySelector('.maps');if(!r)return;const host=isHost();[...r.children].forEach((b,i)=>{b.disabled=!host;b.className=mapNow===i?'on':''});
  r.previousSibling.textContent='🗺️ Map'+(NET.room?(host?' (bạn là chủ phòng)':' (chủ phòng chọn)'):'')}
 setInterval(mapButtons,500);
 const mapOnline=online;online=function(){const top=ui.scrollTop;mapOnline();const p=ui.querySelector('.panel'),box=el('div','',null);
  el('h3','',box);const r=el('div','',box,'seg maps');r.style.flexWrap='wrap';
  MAPS.forEach((m,i)=>{el('button',m[0],r,mapNow===i?'on':'').onclick=()=>{pickMap(i);online()}});
+ el('h3','🛣️ Kiểu đường',box);const q=el('div','',box,'seg roads');ROADS.forEach((n,i)=>{el('button',n,q,roadNow===i?'on':'').onclick=()=>{pickRoad(i);online()}});
  const race=[...p.querySelectorAll('h3')].find(h=>h.textContent.includes('Chế độ đua'));p.insertBefore(box,race?race.parentNode:p.lastChild);mapButtons();ui.scrollTop=top};
-applyMap(myMap);
+// --- kiểu đường (tách riêng với map mùa) ---
+const ROADS=['Thẳng','Đèo núi'];
+let myRoad=load('road918',0)===1?1:0,roadNow=0;
+const houses=road.root.children[0].children.filter(o=>o.isInstancedMesh&&o.geometry.parameters.height>=10);
+const PEAKS=[0x6b5a48,0x5f7a4a,0x39435c,0xb98a58,0xdfe8f0]; // theo thứ tự MAPS
+const peakMat=mat(PEAKS[0]);peakMat.flatShading=true;
+const peaks=new T.InstancedMesh(new T.ConeGeometry(1,1,7,5),peakMat,32),peakObj=new T.Object3D();peaks.frustumCulled=false;road.root.add(peaks);
+function placePeaks(odo){const first=Math.floor((odo-60)/24);let n=0;for(let i=first;i<first+16;i++)for(const side of[-1,1]){const r=k=>rnd(i,k+side*3),h=16+r(90)*26,w=14+r(91)*10;
+  peakObj.position.set(side*(46+r(92)*26),h/2-1,i*24-odo);peakObj.scale.set(w,h,w);peakObj.rotation.y=r(93)*6;peakObj.updateMatrix();peaks.setMatrixAt(n++,peakObj.matrix)}
+ peaks.instanceMatrix.needsUpdate=true}
+const roadStraight=road.update;road.update=odo=>{roadStraight(odo);ROAD.value.x=((odo%3000)+3000)%3000;if(roadNow)placePeaks(odo)};
+function applyRoad(i){roadNow=i===1?1:0;ROAD.value.w=roadNow;peaks.visible=!!roadNow;for(const h of houses)h.visible=!roadNow;if(roadNow)placePeaks(typeof G.odo==='number'?G.odo:0)}
+const mapSeason=applyMap;applyMap=i=>{mapSeason(i);if(MAPS[i])peakMat.color.set(PEAKS[i]).convertSRGBToLinear()};
+function pickRoad(i){if(!isHost())return;myRoad=i;save('road918',i);applyRoad(i);NET.sent=0}
+applyMap(myMap);applyRoad(myRoad);
 </script>
 <script>
 // ===== MÁY ADMIN =====
@@ -942,5 +979,37 @@ async function activate(){const k=location.hash.slice(1);if(!k||!crypto.subtle)r
  if([...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')!=="9975f3e54ae68a2d2d8d4477ef3da6eb2668a2d7657a4fdcf65bdaf36be4b815")return;save('dev918',1);history.replaceState(null,'',location.pathname+location.search);alert('Đã kích hoạt máy này. Giữ nút Hướng dẫn 2 giây để đăng nhập.')}
 activate();addEventListener('hashchange',activate);
 renew();setInterval(renew,3e6);
+</script>
+<script>
+// ===== CHỌN MAP VÀ KIỂU ĐƯỜNG TỪ MENU CHÍNH =====
+function scenery(){const p=panel('Map và đường'),host=isHost();
+ const row=(title,cls,names,now,pick)=>{el('h3',title,p);const r=el('div','',p,'seg '+cls);r.style.flexWrap='wrap';names.forEach((n,i)=>{const b=el('button',n,r,now===i?'on':'');b.disabled=!host;b.onclick=()=>{pick(i);scenery()}})};
+ row('🗺️ Map'+(NET.room?(host?' (bạn là chủ phòng)':' (chủ phòng chọn)'):''),'maps',MAPS.map(m=>m[0]),mapNow,pickMap);
+ row('🛣️ Kiểu đường','roads',ROADS,roadNow,pickRoad);back(p)}
+const sceneryHome=home;home=function(){sceneryHome();if(!open)el('button','Map và đường',ui,'go').onclick=scenery};
+if(state==='home'&&!open)home();
+</script>
+<style>.corner{left:8px;justify-content:flex-end;flex-wrap:wrap;pointer-events:none}
+.homerow{display:flex;gap:8px;width:min(270px,80vw);flex:none}.homerow button{flex:1;padding:12px 2px;font-size:14px}
+#ui>button.play{font-size:22px;padding:16px}.best{font:600 14px system-ui;color:#fff;text-shadow:0 1px 4px #000;margin-bottom:6px}</style>
+<script>
+// ===== SẮP XẾP MENU CHÍNH: kỷ lục, CHƠI, Chơi online, hàng Gara / Map / Cài đặt =====
+const tidyHome=home;home=function(){tidyHome();if(open)return;
+ const find=t=>[...ui.children].find(e=>e.tagName==='BUTTON'&&e.textContent===t);
+ const play=find('CHƠI'),net=find('Chơi online'),garageB=find('Gara'),mapB=find('Map và đường'),setB=find('Cài đặt');
+ if(!(play&&net&&garageB&&mapB&&setB))return;
+ const best=[...ui.children].find(e=>e.textContent.startsWith('Kỷ lục'));if(best){best.className='best';ui.querySelector('h1').after(best)}
+ play.classList.add('play');net.className='';mapB.className='';mapB.textContent='Map';
+ const row=el('div','',null,'homerow');row.append(garageB,mapB,setB);
+ const corner=ui.querySelector('.corner');for(const e of[play,net,row])ui.insertBefore(e,corner)};
+if(state==='home'&&!open)home();
+</script>
+<style>.corner{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;left:8px;right:8px;max-width:440px;margin:0 auto}
+.corner button{min-width:0;min-height:40px;padding:6px 2px;font-size:12px;line-height:1.2;pointer-events:auto}</style>
+<script>
+// ===== THỨ TỰ NÚT TRÊN: Hướng dẫn, Có gì mới, Góp ý, Lời cảm ơn (admin xuống hàng 2) =====
+const topHome=home;home=function(){topHome();const c=ui.querySelector('.corner');if(open||!c)return;
+ ['Hướng dẫn','Có gì mới','Góp ý','Lời cảm ơn','Quản lý','Thông số'].forEach(t=>{const b=[...c.children].find(e=>e.textContent===t);if(b)c.appendChild(b)})};
+if(state==='home'&&!open)home();
 </script>
 </body></html>
