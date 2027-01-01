@@ -160,7 +160,7 @@ const invI=(b,t)=>{const l=unrot(b.q,t);return rot(b.q,[l[0]/b.I[0],l[1]/b.I[1],
 function impulse(b,r,J){b.v=add(b.v,J,1/b.m);b.w=add(b.w,invI(b,cross3(r,J)))}
 const effMass=(b,r,n)=>1/b.m+dot(cross3(invI(b,cross3(r,n)),r),n);
 function bodyStep(b,dt){
- b.v[1]-=9.8*dt;b.p=add(b.p,b.v,dt);
+ b.v[1]-=14*dt;b.p=add(b.p,b.v,dt);
  const[wx,wy,wz]=b.w,[x,y,z,s]=b.q,h=dt/2,q=[x+h*(wx*s+wy*z-wz*y),y+h*(wy*s+wz*x-wx*z),z+h*(wz*s+wx*y-wy*x),s-h*(wx*x+wy*y+wz*z)],len=Math.hypot(...q);b.q=q.map(n=>n/len);
  const pts=[];let deep=0;for(const i of[-1,1])for(const j of[-1,1])for(const k of[-1,1]){const r=rot(b.q,[i*HALF[0],j*HALF[1],k*HALF[2]]),d=b.p[1]+r[1];if(d<.005){pts.push(r);deep=Math.min(deep,d)}}
  b.p[1]-=deep;if(!pts.length)return 0;
@@ -180,13 +180,25 @@ function bump(b,r,n,pv){const u=add(b.v,cross3(b.w,r)),rel=dot(add(pv,u,-1),n);i
 function pose(c){const b=c.userData.body,h=c.children[0],o=rot(b.q,[0,HALF[1],0]);h.quaternion.set(...b.q);h.position.set(-o[0],b.p[1]-o[1],-o[2]);c.rotation.y=0}
 // người chơi tông vào xe c tại điểm P
 function crashInto(c,P,rel){const u=c.userData,h=c.children[0];
- if(!u.body){let name='';h.traverse(o=>{name+=' '+o.name});const key=Object.keys(MASS).find(k=>name.toLowerCase().includes(k));u.body=newBody(c.position.x,u.v,MASS[key]||1500,c.rotation.y);u.kind=VN[key]||'Xe'}
- const b=u.body;b.p[0]=c.position.x;b.v[2]=u.v;
- const dx=(c.position.x-carX())/1.9,dz=c.position.z/4.5,l=Math.hypot(dx,dz)||1,n=[dx/l,Math.min(.4,rel*.015),dz/l],nl=Math.hypot(...n),fx=-Math.sin(G.psi),fz=Math.cos(G.psi);
+ const b=getBody(c);b.p[0]=c.position.x;b.v[2]=u.v;
+ const dx=(c.position.x-carX())/1.9,dz=c.position.z/4.5,l=Math.hypot(dx,dz)||1,n=[dx/l,Math.min(.12,rel*.004),dz/l],nl=Math.hypot(...n),fx=-Math.sin(G.psi),fz=Math.cos(G.psi);
  const dv=bump(b,[P.x-c.position.x,.3-b.p[1],P.z-c.position.z],n.map(k=>k/nl),[fx*G.v,0,fz*G.v]);
  // xe càng nặng, mình càng mất đà, khựng và lệch lái nhiều
  G.v+=dv[0]*fx+dv[2]*fz;G.w-=(dv[0]*fz-dv[2]*fx)*.07;const force=Math.hypot(...dv);G.pitch+=Math.min(.06,force*.004);jolt=Math.min(3,force*.18);
  u.v=b.v[2];pose(c)}
+const MOP_DUNG=.4,NANG=2.2,TY_LE_HONG=1/3,BAN_KINH_NO=11; // chỉnh 2 số này nếu muốn
+function getBody(c){const u=c.userData,h=c.children[0];
+ if(!u.body){let name='';h.traverse(o=>{name+=' '+o.name});const key=Object.keys(MASS).find(k=>name.toLowerCase().includes(k));u.body=newBody(c.position.x,u.v,(MASS[key]||1500)*NANG,c.rotation.y);u.kind=VN[key]||'Xe'}
+ return u.body}
+// sức ép vụ nổ tại (x,z): hất văng, làm móp và hỏng các xe xung quanh, kể cả xe mình
+function blast(x,z,src,cars){
+ for(const c of cars){if(c===src||!c.visible)continue;const dx=c.position.x-x,dz=c.position.z-z,l=Math.hypot(dx,dz);if(l>=BAN_KINH_NO)continue;
+  const k=1-l/BAN_KINH_NO,nx=dx/(l||1),nz=dz/(l||1),u=c.userData,b=getBody(c);
+  b.p[0]=c.position.x;b.v[0]+=nx*k*5;b.v[1]+=k*2.5;u.v+=nz*k*5;b.v[2]=u.v;b.w=b.w.map(n=>n+(Math.random()-.5)*3*k);u.hit=true;u.to=undefined;pose(c);
+  hurt(c,new T.Vector3(c.position.x-nx,.65,c.position.z-nz),60*k,.5*k)}
+ if(src){const dx=carX()-x,l=Math.hypot(dx,z);if(l<BAN_KINH_NO){const k=1-l/BAN_KINH_NO;
+  G.dmg=Math.min(100,G.dmg+35*k);G.crash=30*k;G.w+=(Math.random()-.5)*2*k;G.v*=1-.35*k;jolt=3*k;
+  dentMe(carX()-dx/(l||1),-z/(l||1),.45*k);if(G.dmg>=100)doom()}}}
 function moveCars(dt){for(const c of cars){const u=c.userData,x=c.position.x;if(u.body){roll(c,u.v,0,dt);continue}const vx=u.lx===undefined||Math.abs(x-u.lx)>1?0:(x-u.lx)/Math.max(dt,.001);u.lx=x;
   const yaw=clamp(Math.atan2(vx,Math.max(u.v,6)),-.4,.4);c.rotation.y+=((u.spin||0)+yaw-c.rotation.y)*Math.min(1,dt*8);roll(c,u.v,yaw,dt)}}
 function fillTraffic(cars,models){models.forEach(m=>{try{rigWheels(m)}catch(e){console.warn(e)}});models.forEach((m,i)=>i<cars.length?cars[i].children[0].add(m):POOL.push(m))}
@@ -208,7 +220,8 @@ function dent(root,p,to,depth,skip){root.updateWorldMatrix(true,true);
    v.addScaledVector(dir,depth*w*(1+.45*q));v.y+=depth*.35*w*r;v.applyMatrix4(inv);a.setXYZ(i,v.x,v.y,v.z);n++}
   if(n){a.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere()}})}
 function undent(root){root.traverse(o=>{const g=ORIG.get(o);if(g){o.geometry.dispose();o.geometry=g;ORIG.delete(o)}const m=MATS.get(o);if(m){o.material=m;MATS.delete(o)}})}
-function char(root){root.traverse(o=>{if(!o.isMesh||MATS.has(o)||o.material.isMeshBasicMaterial)return;MATS.set(o,o.material);const m=o.material.clone();if(m.color)m.color.multiplyScalar(.18);if(m.emissive)m.emissive.multiplyScalar(0);o.material=m})}
+function char(root){root.traverse(o=>{if(!o.isMesh||MATS.has(o))return;const m=o.material;if(m.isMeshBasicMaterial&&m.transparent)return;MATS.set(o,m);
+ o.material=new T.MeshStandardMaterial({color:0x0c0b0a,map:m.map||null,roughness:1,metalness:0,envMapIntensity:.1,side:m.side,alphaTest:m.alphaTest,transparent:m.transparent,opacity:m.opacity})})}
 function smoke(parent,y,z){const g=new T.Group(),m=new T.MeshBasicMaterial({color:0x33353a,transparent:true,opacity:.45,depthWrite:false}),geo=new T.IcosahedronGeometry(.35,0);
  for(let i=0;i<6;i++)g.add(new T.Mesh(geo,m));g.position.set(0,y,z);g.visible=false;parent.add(g);return g}
 function puff(g,t){g.children.forEach((p,i)=>{const k=(t*.8+i/g.children.length)%1;p.position.set(Math.sin(i*2+t)*.25,k*2.2,-k*.9);p.scale.setScalar(.4+k*1.3)})}
@@ -224,13 +237,14 @@ function explode(parent){const g=new T.Group(),ball=new T.Mesh(new T.Icosahedron
 function fxStep(dt){for(const f of FX){f.t+=dt;f.ball.scale.setScalar(.6+f.t*7);f.ball.material.opacity=Math.max(0,1-f.t*1.8);
  for(const b of f.bits){const u=b.userData;b.position.set(u.x*f.t,Math.max(-.6,u.y*f.t-9*f.t*f.t),u.z*f.t);b.rotation.x+=dt*9;b.rotation.z+=dt*7}
  if(f.t>1.6){f.g.removeFromParent?f.g.removeFromParent():f.g.parent&&f.g.parent.remove(f.g);FX.delete(f)}}}
-function fix(c){const h=c.children[0];if(c.smoke)c.smoke.visible=false;if(c.fire)c.fire.visible=false;c.burn=undefined;undent(h);c.rotation.y=0;h.quaternion.identity();h.position.set(0,0,0);if(c.userData)c.userData.body=undefined}
+function fix(c){const h=c.children[0];if(c.smoke)c.smoke.visible=false;if(c.fire)c.fire.visible=false;c.burn=undefined;c.dmg=0;if(c.userData){c.userData.stop=false;c.userData.mop=0;c.userData.v0=undefined}undent(h);c.rotation.y=0;h.quaternion.identity();h.position.set(0,0,0);if(c.userData)c.userData.body=undefined}
 // xe trên đường bị tông: khói ngay, 1,5 giây sau cháy, 5 giây sau nổ
-function wreck(c,p){const h=c.children[0];if(!c.smoke){c.smoke=smoke(c,1,1.4);c.fire=flames(c,.7,1.3)}
- dent(h,p,c.getWorldPosition(new T.Vector3()).setY(p.y),.5);c.smoke.visible=true;if(c.burn===undefined)c.burn=0}
-function burnStep(c,dt,t){if(c.burn===undefined)return;const was=c.burn;c.burn+=dt;puff(c.smoke,t);c.fire.visible=c.burn>1.5;flicker(c.fire,t);
- if(was<5&&c.burn>=5){const b=c.userData.body;if(b){b.v[1]+=4.5;b.w=b.w.map(n=>n+(Math.random()-.5)*6)}explode(c);char(c.children[0]);const o=c.getWorldPosition(new T.Vector3()).setY(.9);dent(c.children[0],o.clone().add(new T.Vector3(0,.4,.6)),o.clone().setY(0),.5);
-  const d=Math.hypot(c.position.x-G.x,c.position.z);if(d<60&&typeof crashFx==='function')crashFx(Math.max(15,60-d))}}
+function hurt(c,p,amount,depth){const h=c.children[0];if(!c.smoke){c.smoke=smoke(c,1,1.4);c.fire=flames(c,.7,1.3)}
+ dent(h,p,c.getWorldPosition(new T.Vector3()).setY(p.y),depth);const ud=c.userData;ud.mop=(ud.mop||0)+depth;if(ud.mop>=MOP_DUNG)ud.stop=true;if(c.burn>=5)return;
+ c.dmg=Math.min(100,(c.dmg||0)+amount);c.smoke.visible=c.dmg>=40;if(c.dmg>=100&&c.burn===undefined)c.burn=0}
+function burnStep(c,dt,t,cars){if(c.burn===undefined){if(c.smoke&&c.smoke.visible)puff(c.smoke,t);return}const was=c.burn;c.burn+=dt;puff(c.smoke,t);c.fire.visible=c.burn>1.5;flicker(c.fire,t);
+ if(was<5&&c.burn>=5){const b=c.userData.body;if(b){b.v[1]+=3.5;b.w=b.w.map(n=>n+(Math.random()-.5)*3)}explode(c);char(c.children[0]);const o=c.getWorldPosition(new T.Vector3()).setY(.9);dent(c.children[0],o.clone().add(new T.Vector3(0,.4,.6)),o.clone().setY(0),.5);
+  blast(c.position.x,c.position.z,c,cars);const d=Math.hypot(c.position.x-carX(),c.position.z);if(d<60&&typeof crashFx==='function')crashFx(Math.max(15,60-d))}}
 function resetRun(cars){Object.assign(G,{gear:'D',x:1.65,v:60/3.6,psi:0,w:0,st:0,spawnAt:0,wrong:0,pull:false,scrape:false,camA:0,roll:0,pitch:0,lastV:60/3.6,odo:0,far:0,score:0,auto:false,used:false,lane:2,cut:0,dmg:0,crash:0,boom:null,base:0});if(typeof repair==='function')repair();cars.forEach((c,i)=>{c.position.set(LANES[(i*3+i/4|0)%4],0,45+i*24);fix(c);c.userData={v:33+i%3*7,near:false,hit:false,cool:0,kx:0}})}
 const clamp=(a,b,c)=>Math.max(b,Math.min(c,a));
 // xe đang chọn; Aventador: 7 cấp, mốc sang số (m/s)
@@ -287,23 +301,25 @@ function sim(dt,K,cars,sens){
   // xe phía sau cùng làn biết giảm tốc, không húc vào đuôi
   const cv=!u.hit&&same&&c.position.z<0&&c.position.z>-14?Math.min(u.v,Math.max(0,G.v-1)):u.v;
   c.position.z-=(vz-cv)*PACE*dt;u.cool-=dt;
-  if(!u.hit&&G.v<8){if(u.to===undefined&&same&&c.position.z<-4&&c.position.z>-30){const i=LANES.reduce((m,x,j)=>Math.abs(x-c.position.x)<Math.abs(LANES[m]-c.position.x)?j:m,0);
+  if(!u.hit&&!u.stop&&G.v<8){if(u.to===undefined&&same&&c.position.z<-4&&c.position.z>-30){const i=LANES.reduce((m,x,j)=>Math.abs(x-c.position.x)<Math.abs(LANES[m]-c.position.x)?j:m,0);
     u.to=LANES[[i-1,i+1].filter(j=>j>=0&&j<4&&!cars.some(o=>o!==c&&Math.abs(o.position.x-LANES[j])<1.9&&Math.abs(o.position.z-c.position.z)<7)).sort((p,q)=>Math.abs(LANES[q]-G.x)-Math.abs(LANES[p]-G.x))[0]]}}
   if(u.to!==undefined){c.position.x+=clamp(u.to-c.position.x,-4*dt,4*dt);if(c.position.x===u.to||Math.abs(c.position.x-u.to)<.01){c.position.x=u.to;u.to=undefined}}
-  burnStep(c,dt,performance.now()/1000);if(u.body){const b=u.body;b.p[0]=c.position.x;b.v[2]=u.v;bodyStep(b,dt/2);bodyStep(b,dt/2);if(Math.abs(b.p[0])>5.8){b.p[0]=Math.sign(b.p[0])*5.8;b.v[0]*=-.3;b.v[2]*=.97}c.position.x=b.p[0];u.v=b.v[2];pose(c)}const dx=Math.abs(c.position.x-carX()),dz=Math.abs(c.position.z);
+  burnStep(c,dt,performance.now()/1000,cars);if(c.burn!==undefined)u.stop=true;if(u.stop){u.to=undefined;u.v*=Math.exp(-dt*2);if(Math.abs(u.v)<.5)u.v=0}else if(u.v0!==undefined)u.v=Math.min(u.v0,u.v+8*dt);if(u.body){const b=u.body;b.p[0]=c.position.x;b.v[2]=u.v;bodyStep(b,dt/2);bodyStep(b,dt/2);if(Math.abs(b.p[0])>5.8){b.p[0]=Math.sign(b.p[0])*5.8;b.v[0]*=-.3;b.v[2]*=.97}c.position.x=b.p[0];u.v=b.v[2];pose(c)}const dx=Math.abs(c.position.x-carX()),dz=Math.abs(c.position.z);
   const co=Math.abs(Math.cos(G.psi)),si=Math.abs(Math.sin(G.psi));if(dx<.9+.95*co+2.3*si&&dz<1.9+2.3*co+.95*si&&!(u.cool>0)&&!(u.body&&u.body.p[1]>2)&&!(u.hit&&Math.abs(vz-u.v)<2)){const rel=Math.abs(vz-u.v),d=Math.min(35,6+rel*.8);
-   G.dmg=Math.min(100,G.dmg+(u.hit?d/3:d)*.4);G.crash=d;u.cool=.4;u.hit=true;{// điểm chạm: giữa hai điểm gần nhau nhất của hai thân xe
+   G.dmg=Math.min(100,G.dmg+(u.hit?d/3:d)*.4);G.crash=d;u.cool=.4;u.cool2=u.hit;u.hit=true;{// điểm chạm: giữa hai điểm gần nhau nhất của hai thân xe
     const px=carX(),sn=Math.sin(-G.psi),cs=Math.cos(-G.psi),rx=c.position.x-px,rz=c.position.z,lx=clamp(rx*cs-rz*sn,-.95,.95),lz=clamp(rx*sn+rz*cs,-2.25,2.25);
     const ax=px+lx*cs+lz*sn,az=-lx*sn+lz*cs,bx=clamp(ax,c.position.x-.95,c.position.x+.95),bz=clamp(az,c.position.z-2.25,c.position.z+2.25);
-    const P=new T.Vector3((ax+bx)/2,.65,(az+bz)/2);wreck(c,P);crashInto(c,P,rel);dentMe(P.x,P.z,Math.min(.5,.12+rel*.012))}
+    const P=new T.Vector3((ax+bx)/2,.65,(az+bz)/2);hurt(c,P,(u.cool2?d/3:d)*.4*TY_LE_HONG,Math.min(.45,.08+rel*.012));crashInto(c,P,rel);dentMe(P.x,P.z,Math.min(.5,.12+rel*.012))}
    if(G.dmg>=100)doom()}
   const moved=G.v>=8&&G.far-G.spawnAt>=25;if(moved&&(c.position.z<-22||c.position.z>320))G.spawnAt=G.far;
   if(!moved){if(c.position.z>320){c.position.z=321;c.visible=false}}
   else if(c.position.z<-22){c.visible=true;fix(c);swap(c);u.hit=false;far+=20+Math.random()*16;c.position.set(LANES[Math.random()*4|0],0,far);u.v=33+Math.random()*14;u.to=undefined;u.near=false}
   else if(c.position.z>320){c.visible=true;fix(c);swap(c);u.hit=false;u.to=undefined;u.v=33+Math.random()*14;const free=[0,1,2,3].filter(i=>Math.abs(LANES[i]-G.x)>2.5);c.position.set(LANES[free[Math.random()*free.length|0]],0,-21);u.near=false}}
- for(const a of cars)for(const b of cars)if(a!==b&&a.position.x===b.position.x&&b.position.z>a.position.z&&b.position.z-a.position.z<9)a.userData.v=Math.min(a.userData.v,b.userData.v);
+ for(const a of cars)for(const b of cars)if(a!==b&&a.position.x===b.position.x&&b.position.z>a.position.z&&b.position.z-a.position.z<(b.userData.stop?25:9)){const u=a.userData;if(u.stop)continue;if(u.v0===undefined)u.v0=u.v;
+  if(b.userData.stop&&u.to===undefined){const i=LANES.indexOf(a.position.x);if(i>=0)u.to=[i-1,i+1].map(j=>LANES[j]).find(x=>x!==undefined&&!(Math.abs(x-carX())<2&&Math.abs(a.position.z)<12)&&!cars.some(o=>o!==a&&Math.abs(o.position.x-x)<1.9&&Math.abs(o.position.z-a.position.z)<9))}
+  if(!b.userData.stop||b.position.z-a.position.z<9)u.v=Math.min(u.v,b.userData.v)}
  solid(cars);
- if(G.boom){const b=G.boom,was=b.t;b.t+=dt;if(was<4&&b.t>=4){explode(rig);char(rig);myFire.visible=true;dentMe(carX()+.4,.8,.5);crashFx(60)}if(b.t>=6.5)return true}
+ if(G.boom){const b=G.boom,was=b.t;b.t+=dt;if(was<4&&b.t>=4){explode(rig);char(rig);myFire.visible=true;dentMe(carX()+.4,.8,.5);blast(carX(),0,null,cars);crashFx(60)}if(b.t>=6.5)return true}
  G.score=Math.floor((G.far-(G.base||0))/PACE); // số mét đã đi, khớp với km/h trên màn hình
  return false}
 // tiếng máy tổng hợp: 918 = V8 phẳng (4 nổ/vòng), Aventador = V12 (6 nổ/vòng)
@@ -643,7 +659,7 @@ let netLast=performance.now();
   const z=d.o+d.v*Math.cos(d.p)*PACE*Math.min(age,.5)-G.odo,k=1-Math.exp(-dt*10);
   if(!p.g.visible){p.g.position.set(d.x,0,z);p.g.visible=true}else{p.g.position.x+=(d.x-p.g.position.x)*k;p.g.position.z=Math.abs(z-p.g.position.z)>30?z:p.g.position.z+(z-p.g.position.z)*k}
   p.g.rotation.y=-d.p;roll(p.g,d.v,0,dt);p.g.smoke.visible=d.d>=40;if(d.d>=40)puff(p.g.smoke,now/1000);p.g.fire.visible=d.b>0;if(d.b>0)flicker(p.g.fire,now/1000);
-  if(d.b>=4&&!p.boomed){explode(p.g);p.boomed=true}if(!d.b)p.boomed=false;
+  if(d.b>=4&&!p.boomed){explode(p.g);char(p.g.children[0]);p.boomed=true}if(!d.b&&p.boomed){undent(p.g.children[0]);p.boomed=false}
   info+='\n'+who+': '+(z>=0?'trước ':'sau ')+Math.abs(Math.round(z))+' m'}
  if(state==='play')hud.textContent=hud.textContent.split('\nPhòng')[0]+'\n'+info})();
 // bảng tên nổi trên xe bạn bè
