@@ -620,10 +620,10 @@ function panel(title){open=true;ui.innerHTML='';ui.className='mid';$('cr').style
 function back(p){el('button','Về menu',p).onclick=()=>home()}
 home=function(){endRun();open=false;home0();const c=el('div','',ui,'corner');const g=el('button','Hướng dẫn',c);let t,held=false;g.style.touchAction='none';g.style.userSelect=g.style.webkitUserSelect='none';g.onpointerdown=()=>{held=false;t=setTimeout(()=>{held=true;if(load('dev918',0))login()},2000)};g.onpointerup=g.onpointerleave=g.onpointercancel=()=>clearTimeout(t);g.oncontextmenu=e=>e.preventDefault();g.onclick=()=>{if(!held)guide()};el('button','Góp ý',c).onclick=feedback;el('button','Có gì mới',c).onclick=whatsNew;el('button','Lời cảm ơn',c).onclick=thanks;if(unseen()){seen();whatsNew()}};
 // thông báo cập nhật: tự hiện một lần cho mỗi bản, đổi NEWS_ID khi có bản mới
-var NEWS_ID='2027-01-01d-vacham',newsSeen=false;
+var NEWS_ID='2027-01-01g-xeduong',newsSeen=false;
 function unseen(){if(newsSeen)return false;try{return localStorage.getItem('news918')!==NEWS_ID}catch(e){return true}}
 function seen(){newsSeen=true;try{localStorage.setItem('news918',NEWS_ID)}catch(e){}}
-function whatsNew(){const p=panel('Có gì mới');for(const t of['🛠️ Sửa lỗi va chạm dù không chạm xe nào','🏁 Chế độ đua trong Chơi online: đua với bạn hoặc đua với bot','📣 Còi mới: giữ để bấm, mỗi xe một tiếng','🔥 Vụ nổ có sức ép, xe nổ xong cháy đen','🚗 Xe khác đầm hơn, móp nặng thì bốc khói và dừng lại','⭐ Né sát ăn điểm','🎬 Quay chậm, rung màn hình và tia lửa','🛠️ Sửa lỗi vô lăng không tự trả về','🌐 Chơi online cùng bạn bè','💥 Va chạm chân thật hơn: móp, văng, lật, cháy nổ','⚖️ Mỗi xe một tải trọng','🚗 Xe trên đường chuyển động tự nhiên hơn','🛡️ Xe của bạn bền hơn','✨ Màn hình tải và menu mới','📱 Chơi trên điện thoại mượt hơn'])el('h3',t,p);back(p)}
+function whatsNew(){const p=panel('Có gì mới');for(const t of['🚦 Chế độ đua: bật hoặc tắt xe trên đường','🚘 Chơi online: thấy đúng xe và màu sơn của bạn bè','🗺️ Chọn 5 map trong màn Chơi online (trong phòng thì chủ phòng chọn)','🛠️ Sửa lỗi va chạm dù không chạm xe nào','🏁 Chế độ đua trong Chơi online: đua với bạn hoặc đua với bot','📣 Còi mới: giữ để bấm, mỗi xe một tiếng','🔥 Vụ nổ có sức ép, xe nổ xong cháy đen','🚗 Xe khác đầm hơn, móp nặng thì bốc khói và dừng lại','⭐ Né sát ăn điểm','🎬 Quay chậm, rung màn hình và tia lửa','🛠️ Sửa lỗi vô lăng không tự trả về','🌐 Chơi online cùng bạn bè','💥 Va chạm chân thật hơn: móp, văng, lật, cháy nổ','⚖️ Mỗi xe một tải trọng','🚗 Xe trên đường chuyển động tự nhiên hơn','🛡️ Xe của bạn bền hơn','✨ Màn hình tải và menu mới','📱 Chơi trên điện thoại mượt hơn'])el('h3',t,p);back(p)}
 function thanks(){const p=panel('Lời cảm ơn');el('div','Cảm ơn các tác giả đã chia sẻ model để game này có thể thành hình.',p);
  for(const[a,b]of[
  ['Porsche 918 Spyder','“2014 - Porsche 918 Spyder (Rigged) | Mid-Poly” của UniBlend (sketchfab.com/UniBlend), CC BY 4.0 (creativecommons.org/licenses/by/4.0). Đã chỉnh cỡ, màu và ánh sáng.'],
@@ -678,20 +678,19 @@ sync();
 // ===== CHƠI ONLINE (Firebase Realtime Database) =====
 const NET={room:'',es:null,peers:new Map(),sent:0,err:false};
 const roomURL=p=>SERVER.replace(/\/$/,'')+'/rooms/'+NET.room+(p?'/'+p:'')+'.json';
-function netLeave(){if(!NET.room)return;NET.es&&NET.es.close();fetch(roomURL(ST.id),{method:'DELETE',keepalive:true}).catch(()=>{});for(const p of NET.peers.values())scene.remove(p.g);NET.peers.clear();NET.room=''}
-function netJoin(code){netLeave();NET.room=code.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,8);if(!NET.room)return;NET.err=false;NET.joined=Date.now();
+function netLeave(){if(!NET.room)return;NET.es&&NET.es.close();fetch(roomURL(ST.id),{method:'DELETE',keepalive:true}).catch(()=>{});for(const p of NET.peers.values())scene.remove(p.g);NET.peers.clear();NET.room='';applyMap(myMap)}
+function netJoin(code){netLeave();NET.host=false;NET.room=code.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,8);if(!NET.room)return;NET.err=false;NET.joined=Date.now();
  const es=NET.es=new EventSource(roomURL());let first=true;
  const take=(id,d,fresh)=>{if(id===ST.id)return;let p=NET.peers.get(id);if(!d){if(p){scene.remove(p.g);NET.peers.delete(id)}return}
-  if(!p){const src=cars[NET.peers.size%cars.length].children[0].children[0];if(!src)return;const g=new T.Group(),h=new T.Group(),m=src.clone(true);
-   const a=[],b=[];src.traverse(o=>a.push(o));m.traverse(o=>b.push(o));a.forEach((o,i)=>{if(ORIG.has(o))b[i].geometry=ORIG.get(o);if(MATS.has(o))b[i].material=MATS.get(o)});
-   h.add(m);g.add(h);g.smoke=smoke(g,1,1.4);g.fire=flames(g,.7,1.3);g.visible=false;scene.add(g);p={g,at:0,boomed:false};NET.peers.set(id,p)}
-  p.d=d;if(fresh){p.at=performance.now();if(d.r&&typeof raceData==='function')raceData(id,d)}};
+  if(!p){const g=new T.Group(),h=new T.Group();g.add(h);g.smoke=smoke(g,1,1.4);g.fire=flames(g,.7,1.3);g.visible=false;scene.add(g);p={g,at:0,boomed:false};NET.peers.set(id,p)}
+  dressPeer(p,d);
+  p.d=d;if(fresh){p.at=performance.now();roomMap(id,d);if(d.r&&typeof raceData==='function')raceData(id,d)}};
  es.addEventListener('put',e=>{const{path,data}=JSON.parse(e.data);NET.err=false;if(path==='/'){for(const[id,d]of Object.entries(data||{}))take(id,d,!first);first=false}else take(path.split('/')[1],data,true)});
  es.onerror=()=>{NET.err=true}}
 addEventListener('pagehide',netLeave);
 let netLast=performance.now();
 (function net(){requestAnimationFrame(net);const now=performance.now(),dt=Math.min(.1,(now-netLast)/1000);netLast=now;if(!NET.room)return;const live=state==='play'||state==='pause'||state==='over';
- if(now-NET.sent>(live?150:1000)){NET.sent=now;fetch(roomURL(ST.id),{method:'PUT',body:JSON.stringify({x:+carX().toFixed(2),o:+G.odo.toFixed(1),p:+G.psi.toFixed(3),v:state==='play'?+G.v.toFixed(1):0,b:G.boom?+G.boom.t.toFixed(1):0,d:Math.round(G.dmg),n:ST.name||'',j:NET.joined,h:live?0:1,r:typeof raceNet==='function'?raceNet():undefined})}).catch(()=>{NET.err=true})}
+ if(now-NET.sent>(live?150:1000)){NET.sent=now;fetch(roomURL(ST.id),{method:'PUT',body:JSON.stringify({x:+carX().toFixed(2),o:+G.odo.toFixed(1),p:+G.psi.toFixed(3),v:state==='play'?+G.v.toFixed(1):0,b:G.boom?+G.boom.t.toFixed(1):0,d:Math.round(G.dmg),n:ST.name||'',j:NET.joined,h:live?0:1,c:CFG.car,k:CFG.car===1?CFG.lpaint:CFG.paint,mp:mapNow,hs:NET.host?1:0,r:typeof raceNet==='function'?raceNet():undefined})}).catch(()=>{NET.err=true})}
  let info='Phòng '+NET.room+(NET.err?' · lỗi kết nối':'');
  for(const p of NET.peers.values()){const d=p.d,age=(now-p.at)/1000,on=live&&p.at&&age<4&&!d.h,who=String(d.n||'Bạn bè').slice(0,16);if(who!==p.who)nameTag(p,who);if(!on){p.g.visible=false;continue}
   const z=d.o+d.v*Math.cos(d.p)*PACE*Math.min(age,.5)-G.odo,k=1-Math.exp(-dt*10);
@@ -709,7 +708,7 @@ function online(){const p=panel('Chơi online');
  if(NET.room){el('h3','Đang ở phòng '+NET.room,p);const link=location.origin+location.pathname+'?room='+NET.room;el('div',link,p,'item');
   el('button','Chép link mời bạn',p).onclick=e=>navigator.clipboard&&navigator.clipboard.writeText(link).then(()=>e.target.textContent='Đã chép');
   el('button','Rời phòng',p).onclick=()=>{netLeave();online()}}
- else{const f=field('input','Mã phòng (để trống = tạo phòng mới)',p);el('button','Vào phòng',p,'go').onclick=()=>{netJoin(f.value||Math.random().toString(36).slice(2,7));online()}}
+ else{const f=field('input','Mã phòng (để trống = tạo phòng mới)',p);el('button','Vào phòng',p,'go').onclick=()=>{netJoin(f.value||Math.random().toString(36).slice(2,7));if(!f.value)NET.host=true;online()}}
  back(p)}
 const homeNet=home;home=function(){homeNet();if(open)return;const b=el('button','Chơi online',ui,'go');b.onclick=online;const first=[...ui.children].find(e=>e.tagName==='BUTTON');if(first&&first!==b)ui.insertBefore(b,first.nextSibling)};
 {const q=new URLSearchParams(location.search).get('room');if(q){const w=setInterval(()=>{if(state==='home'){clearInterval(w);netJoin(q);online()}},300)}}
@@ -746,7 +745,7 @@ const RACE_COUNT=5000,RLEN=[1000,3000,5000];
 // v: tốc độ tối đa của bot (m/s), a: gia tốc, side: tốc độ đổi làn. Chỉnh ở đây nếu bot quá dễ/khó
 const RLV=[{v:50,a:6,side:3.5},{v:64,a:7.5,side:4.5},{v:78,a:9,side:6}];
 const BOTS=[['Bot Tí',0x3d8bff],['Bot Tèo',0xffd21f],['Bot Bờm',0x35d06a]];
-const RCFG=Object.assign({len:1,bots:2,level:1},load('race918',{}));
+const RCFG=Object.assign({len:1,bots:2,level:1,traffic:0},load('race918',{}));
 for(const k in RCFG)if(![0,1,2].includes(RCFG[k]))RCFG[k]=1;
 let RACE=null;const seenRace=new Set();
 const raceBox=el('div','',document.body);raceBox.style.cssText='position:fixed;left:0;right:0;top:36%;z-index:6;text-align:center;pointer-events:none;color:#fff;font:italic 900 min(64px,14vw) system-ui,sans-serif;text-shadow:0 3px 14px #000;display:none';
@@ -775,23 +774,25 @@ function finishGate(){const cv=document.createElement('canvas');cv.width=1024;cv
 // --- bắt đầu / kết thúc ---
 function raceEnd(){const R=RACE;if(!R)return;RACE=null;raceBox.style.display='none';scene.remove(R.gate);
  for(const b of R.bots){scene.remove(b.g);for(const m of b.mats){if(m.isSpriteMaterial&&m.map)m.map.dispose();m.dispose()}}}
-function raceStart(mode,len,id,age){if(busy||state==='load')return;
+function raceStart(mode,len,id,age,off){if(busy||state==='load')return;
  start();if(state!=='play')return;
  const now=performance.now(),goAt=now+RACE_COUNT-(age||0);
  id=id||Math.random().toString(36).slice(2,9);seenRace.add(id);
  // đua với bot: mình ở làn 3; đua với bạn: giữ chỗ xuất phát theo thứ tự vào phòng
  if(mode==='bot'){G.lane=2;G.x=LANES[2];G.base=G.odo=G.far=G.spawnAt=80}
  G.v=G.lastV=0;slowT=0;
- const R={id,mode,len,goAt,clock:0,time:0,shown:false,left:0,level:RCFG.level,bots:[],others:new Map(),gate:finishGate()};
+ // xe trên đường: người bấm đua quyết định, cả phòng theo
+ off=off===undefined?RCFG.traffic===1:off;for(const c of cars)c.visible=!off;
+ const R={off,id,mode,len,goAt,clock:0,time:0,shown:false,left:0,level:RCFG.level,bots:[],others:new Map(),gate:finishGate()};
  if(mode==='bot')for(let i=0;i<=RCFG.bots;i++){const lane=[1,3,0][i];R.bots.push(Object.assign(botCar(i),{name:BOTS[i][0],lane,x:LANES[lane],odo:80,v:0,k:[1,.97,1.03][i],time:0,cool:0}))}
  RACE=R;NET.sent=0}
-const raceNet=()=>RACE&&RACE.mode==='net'?{i:RACE.id,l:RACE.len,a:Math.round(performance.now()-RACE.goAt+RACE_COUNT),f:Math.round(RACE.time),m:Math.min(RACE.len,G.score||0)}:undefined;
+const raceNet=()=>RACE&&RACE.mode==='net'?{i:RACE.id,l:RACE.len,x:RACE.off?1:0,a:Math.round(performance.now()-RACE.goAt+RACE_COUNT),f:Math.round(RACE.time),m:Math.min(RACE.len,G.score||0)}:undefined;
 // nhận tin từ bạn trong phòng: cập nhật bảng hạng, hoặc vào cuộc đua đang đếm ngược
 function raceData(id,d){const r=d.r;if(!r||typeof r.i!=='string'||!RLEN.includes(r.l))return;const R=RACE;
  if(!R||R.id!==r.i){
   if(seenRace.has(r.i)||!(r.a>=0&&r.a<RACE_COUNT-800)||document.hidden||busy||state==='load')return;
   if(R&&!R.time){if(R.mode==='bot'||performance.now()>=R.goAt)return;if(r.i>R.id)return} // hai người cùng bấm: lấy một cuộc
-  raceStart('net',r.l,r.i,r.a);if(!RACE||RACE.id!==r.i)return}
+  raceStart('net',r.l,r.i,r.a,r.x===1);if(!RACE||RACE.id!==r.i)return}
  RACE.others.set(id,{name:String(d.n||'Bạn bè').slice(0,16),time:+r.f||0,m:+r.m||0})}
 
 // --- bot lái: né xe, không đi xuyên xe ---
@@ -823,7 +824,7 @@ function botStep(R,dt){const L=RLV[R.level];
 const raceSim=sim;sim=function(dt,K,list,sens){const R=RACE;if(!R)return raceSim(dt,K,list,sens);if(R.time)return false;
  if(performance.now()<R.goAt){G.v=G.lastV=G.w=0;return false}
  // trong cuộc đua, nổ xe thì được xe mới và đua tiếp (mất thời gian)
- if(raceSim(dt,K,list,sens)){repair();Object.assign(G,{dmg:0,boom:null,v:0,lastV:0,w:0,psi:0,st:0,crash:0,pull:false,wrong:0});mySmoke.visible=false;tip('Xe mới! Đua tiếp')}
+ if(raceSim(dt,K,R.off?[]:list,sens)){repair();Object.assign(G,{dmg:0,boom:null,v:0,lastV:0,w:0,psi:0,st:0,crash:0,pull:false,wrong:0});mySmoke.visible=false;tip('Xe mới! Đua tiếp')}
  if(R.mode==='bot'){R.clock+=dt*1000;botStep(R,dt)}else R.clock=performance.now()-R.goAt;
  if(G.score>=R.len)R.time=R.clock;
  return false};
@@ -860,6 +861,7 @@ function racePick(box,label,key,names){const r=el('div','',box,'row');el('span',
 const raceOnline=online;online=function(){const top=ui.scrollTop;raceOnline();const p=ui.querySelector('.panel'),box=el('div','',null);p.insertBefore(box,p.lastChild);
  el('h3','🏁 Chế độ đua',box);racePick(box,'Quãng đua','len',['1 km','3 km','5 km']);
  const wide=b=>{b.style.width='100%';return b};
+ racePick(box,'Xe trên đường','traffic',['Có','Không']);
  el('h3','Đua với bạn',box);
  if(NET.room){const go=wide(el('button','',box,'go')),label=()=>{go.textContent='Đua với bạn ('+(NET.peers.size+1)+' người trong phòng)';go.disabled=!NET.peers.size;if(!NET.peers.size)go.textContent='Đang chờ bạn vào phòng…'};label();
   const w=setInterval(()=>{if(!go.isConnected)return clearInterval(w);label()},500);
@@ -868,6 +870,54 @@ const raceOnline=online;online=function(){const top=ui.scrollTop;raceOnline();co
  el('h3','Đua với bot',box);racePick(box,'Số bot','bots',['1','2','3']);racePick(box,'Độ khó','level',['Dễ','Vừa','Khó']);
  wide(el('button','Đua với bot',box,'go')).onclick=()=>raceStart('bot',RLEN[RCFG.len]);
  ui.scrollTop=top};
+</script>
+<script>
+// ===== XE CỦA BẠN BÈ: đúng mẫu và màu sơn họ chọn =====
+const PEERCAR=[];
+function peerTemplate(type){return PEERCAR[type]||(PEERCAR[type]=(async()=>{
+ const buf=await gunzip(b64(type===1?LAMBO_GLB:CAR_GLB)),gl=await new Promise((ok,no)=>new T.GLTFLoader().parse(buf,'',ok,no)),car=gl.scene;
+ darkInterior(car);car.updateMatrixWorld(true);const box=new T.Box3().setFromObject(car),s=box.getSize(new T.Vector3());car.scale.setScalar((type===1?4.78:4.65)/Math.max(s.x,s.z));car.updateMatrixWorld(true);
+ box.setFromObject(car);const c=box.getCenter(new T.Vector3());car.position.set(-c.x,-box.min.y,-c.z);car.updateMatrixWorld(true);
+ const out=new T.Group(),rest=new Set(),hubs=[];car.traverse(o=>{if(o.isMesh)rest.add(o)});
+ car.traverse(n=>{if(!/^DEF-Wheel\.?(Ft|Bk)/.test(n.name))return;const list=[],cal=[];n.traverse(o=>{if(!o.isMesh)return;let q=o,is=false;for(;q&&q!==n;q=q.parent)if(/Caliper/i.test(q.name))is=true;(is?cal:list).push(o)});
+  if(!list.length)return;const w=new T.Box3().setFromObject(n),hub=new T.Group(),spin=new T.Group();w.getCenter(hub.position);hub.add(spin);spin.userData.wheel={r:(w.max.y-w.min.y)/2||.36,front:/Ft/.test(n.name)};
+  merge(list,hub.position,spin);merge(cal,hub.position,hub);for(const o of[...list,...cal])rest.delete(o);out.add(hub);hubs.push(hub)});
+ for(const o of[...rest]){let q=o;while(q&&!/^DEF-WheelBrake/.test(q.name))q=q.parent;if(!q||!hubs.length)continue;const m=new T.Box3().setFromObject(o).getCenter(new T.Vector3()),hub=hubs.reduce((a,b)=>a.position.distanceTo(m)<b.position.distanceTo(m)?a:b);merge([o],hub.position,hub);rest.delete(o)}
+ merge([...rest],new T.Vector3(),out);return out})().catch(e=>{PEERCAR[type]=null;throw e}))}
+function peerPaint(type,k){const m=PAINT.clone(),carbon=type===1?k===5:k===0;m.map=carbon?CARBON:null;m.metalness=carbon?.1:.95;m.roughness=carbon?.45:.22;m.envMapIntensity=carbon?.22:1;
+ m.color.set((type===1?[0xe8720c,0xf5c400,0x4a9c12,0xf0f0f0,0x0b0c0e,0xffffff]:[0xffffff,0xb50d12,0x0d3f8f,0xf0f0f0,0x0b0c0e,0xc3c8ce])[k]).convertSRGBToLinear();return m}
+function dressPeer(p,d){const type=d.c===1?1:0,k=[0,1,2,3,4,5].includes(d.k)?d.k:0,key=type+':'+k;if(p.key===key)return;p.key=key;
+ peerTemplate(type).then(t=>{if(p.key!==key)return;const m=t.clone(true),paint=peerPaint(type,k),h=p.g.children[0];m.traverse(o=>{if(o.material===PAINT)o.material=paint});
+  while(h.children.length)h.remove(h.children[0]);if(p.paint)p.paint.dispose();p.paint=paint;h.add(m);if(p.boomed)char(h)}).catch(()=>{p.key=''})}
+
+// ===== MAP =====
+// tên, trời, đèn nắng, độ sáng nắng, ánh trời, độ sáng trời, màu đất, có vân đất, màu cây, có cây cao
+const MAPS=[['Hoàng hôn',0xf2b98a,0xffd2a0,1.1,0xcfd8ff,.8,0xdddddd,1,0xffffff,1],
+ ['Ban ngày',0x9fd0f5,0xffffff,1.2,0xdcecff,.9,0xeeeeee,1,0xffffff,1],
+ ['Ban đêm',0x0b1026,0x8fa6ff,.35,0x5a6aa0,.55,0x39415c,1,0x505c80,1],
+ ['Sa mạc',0xf3d9a4,0xfff0c8,1.2,0xfff2d8,.85,0xd8b070,0,0xd9b96a,0],
+ ['Tuyết',0xdfe7ee,0xeef4ff,.9,0xffffff,.95,0xeef3f8,0,0xcfe4f2,1]];
+let myMap=load('map918',0);if(!MAPS[myMap])myMap=0;
+const hemi=scene.children.find(o=>o.isHemisphereLight),flora=road.root.children.filter(o=>o.isInstancedMesh),soil=road.root.children.find(o=>o.isMesh&&!o.isInstancedMesh&&o.material.isMeshBasicMaterial&&o.material.map),soilTex=soil.material.map;
+let mapNow=0;
+function applyMap(i){const m=MAPS[i];if(!m)return;mapNow=i;const[,sky,sc,si,hc,hi,ground,tex,tint,trees]=m;
+ scene.background.set(sky);scene.fog.color.set(sky);sun.color.set(sc);sun.intensity=si;hemi.color.set(hc);hemi.intensity=hi;
+ soil.material.map=tex?soilTex:null;soil.material.color.set(ground);if(!tex)soil.material.color.convertSRGBToLinear();soil.material.needsUpdate=true;
+ flora.forEach((f,n)=>{f.material.color.set(tint);f.visible=!!trees||n===3})}
+// chủ phòng là người tạo phòng; người đó rời đi thì người vào sớm nhất thay
+function hostId(){if(NET.host)return ST.id;const now=performance.now(),live=[...NET.peers].filter(([,p])=>p.at&&now-p.at<15000),maker=live.find(([,p])=>p.d.hs);if(maker)return maker[0];
+ let id=ST.id,j=NET.joined;for(const[i,p]of live){const t=p.d.j||0;if(t<j||(t===j&&i<id)){id=i;j=t}}return id}
+const isHost=()=>!NET.room||hostId()===ST.id;
+function pickMap(i){if(!isHost())return;myMap=i;save('map918',i);applyMap(i);NET.sent=0}
+function roomMap(id,d){if(MAPS[d.mp]&&mapNow!==d.mp&&hostId()===id)applyMap(d.mp)}
+function mapButtons(){const r=ui.querySelector('.maps');if(!r)return;const host=isHost();[...r.children].forEach((b,i)=>{b.disabled=!host;b.className=mapNow===i?'on':''});
+ r.previousSibling.textContent='🗺️ Map'+(NET.room?(host?' (bạn là chủ phòng)':' (chủ phòng chọn)'):'')}
+setInterval(mapButtons,500);
+const mapOnline=online;online=function(){const top=ui.scrollTop;mapOnline();const p=ui.querySelector('.panel'),box=el('div','',null);
+ el('h3','',box);const r=el('div','',box,'seg maps');r.style.flexWrap='wrap';
+ MAPS.forEach((m,i)=>{el('button',m[0],r,mapNow===i?'on':'').onclick=()=>{pickMap(i);online()}});
+ const race=[...p.querySelectorAll('h3')].find(h=>h.textContent.includes('Chế độ đua'));p.insertBefore(box,race?race.parentNode:p.lastChild);mapButtons();ui.scrollTop=top};
+applyMap(myMap);
 </script>
 <script>
 // ===== MÁY ADMIN =====
