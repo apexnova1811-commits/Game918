@@ -85,6 +85,10 @@ wPos=instanceMatrix*wPos;
 vec4 mvPosition=viewMatrix*roadBend(modelMatrix*wPos);
 gl_Position=projectionMatrix*mvPosition;`;
 THREE.ShaderLib.sprite.vertexShader=THREE.ShaderLib.sprite.vertexShader.replace('modelViewMatrix * vec4( 0.0, 0.0, 0.0, 1.0 )','viewMatrix * roadBend( modelMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) )');
+THREE.ShaderChunk.worldpos_vertex+=`
+#if defined(USE_SHADOWMAP)
+worldPosition=roadBend(worldPosition);
+#endif`;
 // đang uốn thì không cắt bỏ vật ngoài khung theo vị trí gốc
 for(const n of['intersectsObject','intersectsSprite']){const f=THREE.Frustum.prototype[n];THREE.Frustum.prototype[n]=function(o){return ROAD.value.z>0||ROAD.value.w>0||f.call(this,o)}}
 </script>
@@ -263,7 +267,7 @@ function swap(c){const h=c.children[0],old=h.children[0];if(!old||!POOL.length)r
 // móp đúng chỗ va chạm, cháy rồi nổ. WeakMap để không làm bẩn userData
 const ORIG=new WeakMap(),MATS=new WeakMap(),FX=new Set();
 // p: điểm chạm, to: tâm xe (toạ độ thế giới); đỉnh lưới gần p bị đẩy về phía tâm
-function dent(root,p,to,depth,skip){root.updateWorldMatrix(true,true);
+function dent(root,p,to,depth,skip,hard){root.updateWorldMatrix(true,true);
  const dir=to.clone().sub(p);dir.y=0;dir.normalize();const R=1.15,v=new T.Vector3(),inv=new T.Matrix4(),s=new T.Sphere();
  root.traverse(o=>{if(!o.isMesh||o.isInstancedMesh||o.userData.wheel||o.material.isMeshBasicMaterial)return;
   for(let a=o;a&&a!==root;a=a.parent)if(!a.visible&&a!==o||skip&&skip.includes(a))return;
@@ -272,7 +276,7 @@ function dent(root,p,to,depth,skip){root.updateWorldMatrix(true,true);
   const a=g.attributes.position;inv.copy(o.matrixWorld).invert();let n=0;
   for(let i=0;i<a.count;i++){v.fromBufferAttribute(a,i).applyMatrix4(o.matrixWorld);const d=v.distanceTo(p);if(d>=R)continue;
    const w=(1-d/R)**1.5,q=Math.sin(v.x*17.3+v.y*29.1+v.z*23.7),r=Math.sin(v.x*31.7-v.y*13.3+v.z*19.9);
-   v.addScaledVector(dir,depth*w*(1+.45*q));v.y+=depth*.35*w*r;v.applyMatrix4(inv);a.setXYZ(i,v.x,v.y,v.z);n++}
+   const h=hard?hard(v,depth):1;if(!h)continue;v.addScaledVector(dir,depth*h*w*(1+.45*q));v.y+=depth*h*.35*w*r;v.applyMatrix4(inv);a.setXYZ(i,v.x,v.y,v.z);n++}
   if(n){a.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere()}})}
 function undent(root){root.traverse(o=>{const g=ORIG.get(o);if(g){o.geometry.dispose();o.geometry=g;ORIG.delete(o)}const m=MATS.get(o);if(m){o.material=m;MATS.delete(o)}})}
 function char(root){root.traverse(o=>{if(!o.isMesh||MATS.has(o))return;const m=o.material;if(m.isMeshBasicMaterial&&m.transparent)return;MATS.set(o,m);
@@ -309,9 +313,15 @@ const rpm=sp=>Math.min(1,sp/(UPS[CFG.car][gearNo-1]||98));
 const steer=K=>clamp((K.s||0)+(K.r?1:0)-(K.l?1:0),-1,1);
 // khoảng trống phía trước của một làn
 const gap=(cars,i)=>Math.min(200,...cars.filter(c=>Math.abs(c.position.x-LANES[i])<1&&c.position.z>-7).map(c=>c.position.z));
-// tự lái: chọn làn thoáng, chỉ chuyển sang làn kề khi bên đó trống
-function pilot(cars){let t=G.lane;
- if(Math.abs(G.x-LANES[t])<.3&&gap(cars,t)<Math.max(60,G.v*2))for(const i of[t-1,t+1])if(i>=0&&i<4&&gap(cars,i)>gap(cars,G.lane)+10&&!cars.some(c=>Math.abs(c.position.x-LANES[i])<1&&c.position.z>-12&&c.position.z<22))G.lane=i;
+// tự lái: ưu tiên vượt. Nhìn xa cả 4 làn, nhắm làn thoáng nhất rồi lách từng làn một khi bên đó đủ chỗ
+const laneFree=(cars,i)=>!cars.some(c=>{if(Math.abs(c.position.x-LANES[i])>=1.9)return false;const z=c.position.z,cv=c.userData.v||0;
+ return z>-8-Math.max(0,cv-G.v)&&z<9+Math.max(0,G.v-cv)*.7});
+function pilot(cars){const t=G.lane,look=Math.max(110,G.v*3.5),now=gap(cars,t);
+ if(Math.abs(G.x-LANES[t])<.6&&now<look){let best=t,bs=now+12;
+  for(let i=0;i<4;i++){const s=gap(cars,i)-Math.abs(i-t)*6;if(i!==t&&s>bs){best=i;bs=s}}
+  const next=[],dir=Math.sign(best-t);if(dir)next.push(t+dir);
+  for(const i of[t-1,t+1])if(i!==t+dir&&i>=0&&i<4&&gap(cars,i)>now+12)next.push(i);
+  const go=next.find(i=>laneFree(cars,i)&&gap(cars,i)>Math.min(now,18));if(go!==undefined)G.lane=go}
  const d=gap(cars,G.lane),lead=cars.find(c=>c.position.z===d&&Math.abs(c.position.x-LANES[G.lane])<1),want=lead?Math.min(apSpeed()/3.6,lead.userData.v+(d>18?Math.sqrt(10*(d-18)):(d-18)*.6)):apSpeed()/3.6;
  const psiWant=clamp((G.x-LANES[G.lane])*1.6/Math.max(G.v,8),-.12,.12);
  return{s:clamp((psiWant-G.psi)*3*2.7/Math.max(G.v,8)/.45,-1,1),g:G.v<want-.5?1:0,b:G.v>want+1.5?1:0}}
@@ -440,11 +450,33 @@ let sw=null;const swAxis=new T.Vector3(0,0,1),eye=new T.Vector3(.33,1.1,-.2),gla
 const myTurbo=new T.Group();{const geo=new T.ConeGeometry(.055,.42,8);geo.translate(0,.21,0);geo.rotateX(-Math.PI/2);
  for(const x of[-.35,.35])for(const[c,k]of[[0xff4a00,1],[0xffc400,.65],[0x66bbff,.35]]){const m=new T.Mesh(geo,new T.MeshBasicMaterial({color:c,transparent:true,opacity:.8,depthWrite:false,blending:T.AdditiveBlending}));m.position.set(x,.55,-2.3);m.userData.k=k;myTurbo.add(m)}}
 myTurbo.visible=false;rig.add(myTurbo);
-function dentMe(x,z,depth){rig.updateMatrixWorld(true);const skip=[mySmoke,myFire,myTurbo,...wheels,...(sw?[sw]:[])],p=new T.Vector3(x,.65,z),to=new T.Vector3(carX(),.65,0);dent(rig,p,to,depth,skip);
+function dentMe(x,z,depth){rig.updateMatrixWorld(true);const skip=[mySmoke,myFire,myTurbo,...glass,...wheels,...(sw?[sw]:[])],p=new T.Vector3(x,.65,z),to=new T.Vector3(carX(),.65,0);dent(rig,p,to,depth,skip,dashHard);
+ if(depth>=.12)breakGlass(p);
  // vô lăng cứng hơn: chỉ cú tông rất mạnh mới móp, và móp nhẹ
  if(sw&&depth>=.4)dent(sw,p,to,depth*.25)}
+// cụm đồng hồ và màn hình trên táp-lô cứng hơn: chỉ cú tông rất mạnh mới móp, và móp nhẹ
+const dashTmp=new T.Vector3();
+function dashHard(v,depth){const l=rig.worldToLocal(dashTmp.copy(v)),near=Math.abs(l.x)<.9&&l.y>.55&&l.y<1.18&&l.z>eye.z+.2&&l.z<eye.z+1.2;return near?(depth>=.4?.2:0):1}
+// kính không móp: thủng chỗ bị va, viền quanh rạn trắng, mảnh văng ra
+const CRACKS=[];
+function breakGlass(p){const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),m=new T.Vector3();let hit=false;
+ for(const o of glass){let g=o.geometry;const pos=g.attributes.position,idx=g.index?g.index.array:null,total=idx?idx.length:pos.count,keep=[],lines=[];let gone=0;
+  for(let i=0;i<total;i+=3){const n=[0,1,2].map(k=>idx?idx[i+k]:i+k);
+   [a,b,c].forEach((v,k)=>v.fromBufferAttribute(pos,n[k]).applyMatrix4(o.matrixWorld));m.copy(a).add(b).add(c).divideScalar(3);
+   const d=Math.hypot(m.x-p.x,m.z-p.z),r=Math.abs(Math.sin(m.x*41.7+m.y*23.3+m.z*37.9));
+   if(d<1.5+.35*r){gone++;if(gone%12===0)shard(m);continue}
+   keep.push(...n);
+   if(d<2.4&&r<.5)for(const[i0,i1]of[[n[0],n[1]],[n[1],n[2]]])lines.push(pos.getX(i0),pos.getY(i0),pos.getZ(i0),pos.getX(i1),pos.getY(i1),pos.getZ(i1))}
+  if(!gone)continue;hit=true;
+  if(!ORIG.has(o)){ORIG.set(o,g);g=g.clone();o.geometry=g}
+  g.setIndex(keep);
+  if(lines.length){const lg=new T.BufferGeometry();lg.setAttribute('position',new T.Float32BufferAttribute(lines,3));const ln=new T.LineSegments(lg,new T.LineBasicMaterial({color:0xe8f4ff,transparent:true,opacity:.55}));o.add(ln);CRACKS.push(ln)}}}
+const shardGeo=new T.TetrahedronGeometry(.04),shardMat=new T.MeshBasicMaterial({color:0xcfe8ff,transparent:true,opacity:.8}),SHARDS=[];
+function shard(at){if(SHARDS.length>80)return;const s=new T.Mesh(shardGeo,shardMat);s.position.copy(at);scene.add(s);SHARDS.push({s,t:0,v:new T.Vector3((Math.random()-.5)*3,1+Math.random()*2,(Math.random()-.5)*3)})}
+let shardAt=0;(function shardLoop(now){requestAnimationFrame(shardLoop);const dt=Math.min(.05,((now||0)-shardAt)/1000);shardAt=now||0;
+ for(let i=SHARDS.length-1;i>=0;i--){const f=SHARDS[i];f.t+=dt;f.v.y-=9.8*dt;f.s.position.addScaledVector(f.v,dt);f.s.rotation.x+=8*dt;if(f.s.position.y<0||f.t>1.5){scene.remove(f.s);SHARDS.splice(i,1)}}})();
 function doom(){if(window.MOD&&MOD.god){G.dmg=0;return}if(!G.boom){G.boom={t:0};G.auto=false;autoSet(false);tip('Xe bốc cháy, sắp nổ!')}}
-function repair(){try{undent(rig);myFire.visible=false}catch(e){}}
+function repair(){try{for(const l of CRACKS.splice(0)){if(l.parent)l.parent.remove(l);l.geometry.dispose()}undent(rig);myFire.visible=false}catch(e){}}
 const GLASS=new T.MeshStandardMaterial({color:0x6f93ad,metalness:.9,roughness:.04,envMapIntensity:2.2,transparent:true,opacity:.5,depthWrite:false,side:T.DoubleSide});
 const PAINT=new T.MeshStandardMaterial({metalness:.95,roughness:.22});
 // vân carbon dệt chéo 2x2
@@ -631,7 +663,7 @@ const wheel=$('wheel'),brake=$('brake'),gas=$('gas'),gearBox=$('gear'),knob=$('k
 // thanh nhỏ chỉnh tốc độ tự lái
 const apBox=document.createElement('div');apBox.style.cssText='position:fixed;right:calc(8px + env(safe-area-inset-right,0px));top:calc(60px + env(safe-area-inset-top,0px));display:none;align-items:center;gap:6px;z-index:5;padding:3px;border-radius:20px;background:#0008;color:#fff;font:600 13px system-ui;user-select:none;touch-action:manipulation';
 const apText=document.createElement('span');apText.style.cssText='min-width:62px;text-align:center';
-const apSpeed=()=>Math.max(60,Math.min(vTop(),CFG.ap||160));
+const apSpeed=()=>Math.max(60,Math.min(vTop(),CFG.ap||220));
 const apDraw=()=>{apText.textContent=apSpeed()+' km/h';apBox.style.display=state==='play'&&G.auto?'flex':'none'};
 for(const d of[-20,0,20]){if(!d){apBox.appendChild(apText);continue}const b=document.createElement('button');b.textContent=d<0?'−':'+';b.setAttribute('aria-label',d<0?'Giảm tốc độ tự lái':'Tăng tốc độ tự lái');b.style.cssText='width:30px;height:30px;min-width:0;margin:0;padding:0;border:0;border-radius:50%;background:#fff3;color:#fff;font-size:18px';
  b.onclick=()=>{CFG.ap=Math.max(60,Math.min(vTop(),apSpeed()+d));try{localStorage.setItem('cfg918',JSON.stringify(CFG))}catch(e){}apDraw()};apBox.appendChild(b)}
@@ -659,7 +691,7 @@ wheel.onpointermove=e=>{if(!grab||e.pointerId!==grab.id)return;const a=ang(e);se
 wheel.onpointerup=wheel.onpointercancel=e=>{if(grab&&e.pointerId===grab.id)grab=null};
 const pedal=(el,k)=>{const f=v=>e=>{if(v)hold(el,e);K[k]=v;el.classList.toggle('down',!!v)};el.onpointerdown=f(1);el.onpointerup=el.onpointercancel=f(0)};
 pedal(brake,'b');pedal(gas,'g');
-const turboBtn=document.createElement('button');turboBtn.innerHTML='<svg width="46" height="46" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#14171d"/><path d="M20 3C23 11 32 15 32 25a12 12 0 0 1-24 0c0-6 4-9 6-13 1 4 2 5 4 6-1-6 0-10 2-15z" fill="#ff5a1f"/><path d="M20 17c2 5 7 7 7 12a7 7 0 0 1-14 0c0-4 3-5 4-8 1 2 2 3 3 3z" fill="#ffc531"/><path d="M20 27c2 2 3 3 3 5a3 3 0 0 1-6 0c0-2 2-3 3-5z" fill="#8fd0ff"/></svg>';turboBtn.setAttribute('aria-label','Turbo (giữ)');
+const turboBtn=document.createElement('button');turboBtn.innerHTML='<svg width="46" height="46" viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="20" cy="20" r="19" fill="#14171d" stroke="none"/><path d="M20 6c3 7 10 10 10 19a10 10 0 0 1-20 0c0-5 3-7 5-11 1 3 2 4 4 5-1-5 0-9 1-13z"/><path d="M20 22c2 3 4 4 4 7a4 4 0 0 1-8 0c0-3 2-4 4-7z"/></svg>';turboBtn.setAttribute('aria-label','Turbo (giữ)');
 turboBtn.style.cssText='border:0;position:fixed;right:12px;top:calc(42% - 66px);width:58px;height:58px;min-width:0;margin:0;padding:0;border-radius:50%;font-size:26px;display:none;z-index:5;touch-action:none;user-select:none;-webkit-user-select:none';
 document.body.appendChild(turboBtn);pedal(turboBtn,'t');turboBtn.oncontextmenu=e=>e.preventDefault();
 // số theo xe thật. 918: lẫy gạt nhỏ R-N-D trên táp-lô. Aventador: không có cần số, dùng lẫy +/- và nút R, N
@@ -692,7 +724,7 @@ function crashFx(d,v){if(navigator.vibrate)navigator.vibrate(d*4);if(!ac||!CFG.v
  // 1. cú thụp thân xe
  tone(0,150-90*m,32,.1+.45*m,.3+.9*E);noise(0,.07+.5*E,'lowpass',400+9000*m,.3+.9*E);
  // 2. từ ~20 km/h: nhựa và tôn móp, rắc nhiều nhịp
- if(kmh>20)for(let i=0;i<2+Math.round(8*m);i++){const at=.015+Math.random()*(.08+.4*m);noise(at,.03+.07*Math.random(),'bandpass',600+Math.random()*3000,(.3+.9*E)*Math.random()+.15,2);if(i<4)tone(at,300+Math.random()*900,120,.08+.15*m,.12*E,'square')}
+ if(kmh>20)for(let i=0;i<2+Math.round(8*m);i++){const at=.015+Math.random()*(.08+.4*m);noise(at,.03+.07*Math.random(),'bandpass',600+Math.random()*3000,(.3+.9*E)*Math.random()+.15,2);}
  // 3. từ ~45 km/h: kính vỡ, mảnh văng lanh canh
  if(kmh>45){noise(.015,.12+.18*m,'highpass',4500,.55*E);for(let i=0;i<Math.round(22*m);i++){const u=Math.random();noise(.05+u*u*.5,.008+.018*Math.random(),'highpass',3500+Math.random()*3500,(1-u)*.22)}}
  // 4. đang chạy nhanh: tiếng kim loại cạ rít quanh 2 kHz
@@ -730,7 +762,7 @@ function frame(){requestAnimationFrame(frame);const now=performance.now(),real=M
   if(G.auto)setTurn(G.st*720);G.rev=K.g;if(sw)sw.quaternion.setFromAxisAngle(swAxis,G.st*Math.PI*4);
   hud.textContent=Math.round(Math.abs(G.v)*3.6)+' km/h · '+G.gear+(G.auto?' · tự lái':'')+'\nĐã đi '+G.score+' m'+(G.bonus?' · Né '+G.bonus:'');engine([0,.08,.2][CFG.vol]);if(G.crash){crashFx(G.crash,G.imp);G.crash=0;G.imp=0}
   mySmoke.visible=G.dmg>=40&&(!CFG.view||!!G.boom);if(mySmoke.visible)puff(mySmoke,now/1000);myTurbo.visible=state==='play'&&!!K.t&&!!G.boost&&G.gear==='D'&&!G.boom;
-  {const p=Math.round((G.nitro??1)*100);if(turboBtn.dataset.p!=p){turboBtn.dataset.p=p;turboBtn.style.background='conic-gradient(#ffb020 '+p+'%,#333a '+p+'%)'}}if(myTurbo.visible)myTurbo.children.forEach((p,i)=>{const s=i<3?-1:1,L=lambo();p.position.set(s*(L?.09:.32),L?.29:1.05,L?-2.35:-1.14);p.rotation.x=L?0:.12;const k=p.userData.k*(.75+Math.random()*.5);p.scale.set(k<.5?.6:1,k<.5?.6:1,k)});
+  {const p=Math.round((G.nitro??1)*100);if(turboBtn.dataset.p!=p){turboBtn.dataset.p=p;turboBtn.style.background='conic-gradient(#fff '+p+'%,#333a '+p+'%)'}}if(myTurbo.visible)myTurbo.children.forEach((p,i)=>{const s=i<3?-1:1,L=lambo();p.position.set(s*(L?.09:.32),L?.29:1.05,L?-2.35:-1.14);p.rotation.x=L?0:.12;const k=p.userData.k*(.75+Math.random()*.5);p.scale.set(k<.5?.6:1,k<.5?.6:1,k)});
   myFire.visible=!!G.boom;if(G.boom)flicker(myFire,now/1000);fxStep(dt);
   hud.textContent+='\nHỏng '+Math.round(G.dmg)+'%';hud.style.color=G.dmg>=70?'#ff6b5a':G.dmg>=40?'#ffc060':'#fff';if(hit)over()}
  if(state==='home'&&!preview){yaw+=dt*.3;const d=8*Math.max(1,1.2/cam.aspect);cam.fov=35;cam.position.set(Math.sin(yaw)*d,2.2,Math.cos(yaw)*d);cam.lookAt(0,.2,0)}
@@ -1132,11 +1164,128 @@ const seaMat=mat(0x1f7fb0),sea=new T.Mesh(new T.PlaneGeometry(150,700,1,175),sea
 function placePeaks(odo){const R=RTYPE[roadNow],[near,spread,low,more]=R.peak,first=Math.floor((odo-60)/24);let n=0;for(let i=first;i<first+16;i++)for(const side of[-1,1]){const r=k=>rnd(i,k+side*3),h=low+r(90)*more,w=(roadNow===6?12:14)+r(91)*(roadNow===6?6:10);
   peakObj.position.set(side*(near+r(92)*spread),h/2-1,i*24-odo);if(R.sea&&side<0)peakObj.scale.set(0,0,0);else peakObj.scale.set(w,h,w);peakObj.rotation.y=r(93)*6;peakObj.updateMatrix();peaks.setMatrixAt(n++,peakObj.matrix)}
  peaks.instanceMatrix.needsUpdate=true}
-function roadFog(){const f=RTYPE[roadNow].fog||1;scene.fog.near=[60,120,160][CFG.gfx]*f*f;scene.fog.far=[150,240,290][CFG.gfx]*(f<1?.65:1)}
+function roadFog(){const f=mapNow===4?1:RTYPE[roadNow].fog||1;scene.fog.near=[60,120,160][CFG.gfx]*f*f;scene.fog.far=[150,240,290][CFG.gfx]*(f<1?.65:1)}
 const roadStraight=road.update;road.update=odo=>{roadStraight(odo);ROAD.value.x=((odo%3000)+3000)%3000;if(roadNow)placePeaks(odo);roadFog()};
 function applyRoad(i){roadNow=roadId(i);const R=RTYPE[roadNow];ROAD.value.y=R.m;ROAD.value.z=R.h;ROAD.value.w=R.v;peaks.visible=!!roadNow;sea.visible=!!R.sea;for(const h of houses)h.visible=!roadNow;if(roadNow)placePeaks(typeof G.odo==='number'?G.odo:0);roadFog()}
 const roadApply=apply;apply=function(){roadApply();roadFog()};
 const mapSeason=applyMap;applyMap=i=>{mapSeason(i);if(MAPS[i])peakMat.color.set(PEAKS[i]).convertSRGBToLinear()};
+// ===== biển số =====
+const PLATES=['918-END','30K-918.18','51K-999.99','43A-888.88','29A-123.45','KHÔNG GẮN'];
+let plate=load('plate918',PLATES[0]);const plateMeshes=[];let plateKey='';
+function plateTex(text){const c=document.createElement('canvas');c.width=520;c.height=120;const x=c.getContext('2d');
+ x.fillStyle='#f4f4f0';x.fillRect(0,0,520,120);x.strokeStyle='#111';x.lineWidth=8;x.strokeRect(8,8,504,104);
+ x.fillStyle='#111';x.font='bold 76px Arial,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(text,260,64,480);
+ const t=new T.CanvasTexture(c);t.encoding=T.sRGBEncoding;t.anisotropy=4;return t}
+function bodyHit(from,dir){rig.updateMatrixWorld(true);const list=[];rig.traverse(o=>{if(!o.isMesh||o.material.isMeshBasicMaterial||glass.includes(o))return;for(let a=o;a&&a!==rig;a=a.parent)if(!a.visible||wheels.includes(a))return;list.push(o)});
+ return new T.Raycaster(rig.localToWorld(from),dir.transformDirection(rig.matrixWorld),0,8).intersectObjects(list,false)[0]}
+function putPlates(){for(const m of plateMeshes.splice(0)){rig.remove(m);m.material.map.dispose();m.material.dispose();m.geometry.dispose()}
+ if(plate==='KHÔNG GẮN')return true;let n=0;
+ for(const[s,y]of[[1,.38],[-1,.6]]){const h=bodyHit(new T.Vector3(0,y,s*5),new T.Vector3(0,0,-s));if(!h)continue;
+  const m=new T.Mesh(new T.PlaneGeometry(.52,.12),new T.MeshBasicMaterial({map:plateTex(plate),toneMapped:false}));m.position.copy(rig.worldToLocal(h.point.clone()));m.position.z+=s*.03;if(s<0)m.rotation.y=Math.PI;rig.add(m);plateMeshes.push(m);n++}
+ return n>0}
+setInterval(()=>{if(busy||state==='load'||!wheels.length)return;const k=(lambo()?1:0)+'|'+plate+'|'+wheels[0].uuid;if(k!==plateKey&&putPlates())plateKey=k},400);
+const plateGarage=garage;garage=function(){plateGarage();const box=el('div','',ui);
+ const a=el('button','Biển số: '+plate,box);a.onclick=()=>{plate=PLATES[(PLATES.indexOf(plate)+1)%PLATES.length];save('plate918',plate);garage()};
+ const inp=el('input','',box);inp.type='text';inp.maxLength=12;inp.placeholder='Gõ biển số của bạn';inp.setAttribute('aria-label','Biển số tự nhập');
+ inp.style.cssText='display:block;width:100%;max-width:260px;box-sizing:border-box;margin:8px auto;padding:10px;border-radius:8px;border:1px solid #fff5;background:#0b0f18;color:#fff;font:16px system-ui;text-align:center;pointer-events:auto;user-select:text';
+ const apply1=()=>{const v=inp.value.trim().toUpperCase();if(!v){inp.focus();return}plate=v.slice(0,12);save('plate918',plate);garage()};
+ for(const ev of['keydown','keyup','keypress'])inp.addEventListener(ev,e=>{e.stopPropagation();if(ev==='keydown'&&e.key==='Enter')apply1()});
+ el('button','Gắn biển này',box).onclick=apply1};
+// ===== quẹt rào: tiếng kim loại ma sát, trầy sơn đúng chỗ =====
+const SCRATCH=[];let grind=null,scratchT=0;
+function grindSound(level){if(!ac||!CFG.vol){if(grind)grind.g.gain.value=0;return}
+ if(!grind){if(!level)return;const b=ac.createBuffer(1,ac.sampleRate,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(Math.random()<.08?1:.45);
+  const src=ac.createBufferSource();src.buffer=b;src.loop=true;const g=ac.createGain();g.gain.value=0;
+  for(const[f,q]of[[900,3],[2600,6],[4300,8]]){const bp=ac.createBiquadFilter();bp.type='bandpass';bp.frequency.value=f;bp.Q.value=q;src.connect(bp);bp.connect(g)}
+  g.connect(ac.destination);src.start();grind={g}}
+ grind.g.gain.setTargetAtTime(level*[0,.35,.7][CFG.vol],ac.currentTime,.03)}
+function scratch(side){const h=bodyHit(new T.Vector3(side*3,.4+Math.random()*.38,-1.9+Math.random()*3.8),new T.Vector3(-side,0,0));if(!h)return;
+ const p=rig.worldToLocal(h.point.clone());
+ for(let i=0;i<3;i++){const m=new T.Mesh(new T.BoxGeometry(.006,.006+Math.random()*.012,.15+Math.random()*.4),new T.MeshBasicMaterial({color:[0xb9bcc0,0x77797d,0x2a2a2c][i]}));
+  m.position.set(p.x+side*.006,p.y+(i-1)*.028,p.z+(Math.random()-.5)*.15);rig.add(m);SCRATCH.push(m)}
+ while(SCRATCH.length>180){const o=SCRATCH.shift();rig.remove(o);o.geometry.dispose();o.material.dispose()}}
+function clearScratch(){for(const m of SCRATCH.splice(0)){rig.remove(m);m.geometry.dispose();m.material.dispose()}}
+const scratchRepair=repair;repair=function(){clearScratch();scratchRepair()};
+const scratchClear=clearCar;clearCar=function(){clearScratch();scratchClear()};
+(function scrapeLoop(now){requestAnimationFrame(scrapeLoop);const v=Math.abs(G.v||0),on=state==='play'&&v>2&&Math.abs(carX())>=wallLim()-.06;
+ grindSound(on?Math.min(1,.3+v/40):0);if(on&&now-scratchT>120){scratchT=now;scratch(Math.sign(carX()))}})(0);
+// ===== radio trong xe: bài gốc, thêm được nhạc từ máy người chơi =====
+const SONGS=[{"name": "Crazy Blues – Mamie Smith (1920)", "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Mamie%20Smith%2C%20Crazy%20Blues.ogg"}, {"name": "Downhearted Blues – Bessie Smith (1923)", "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Bessie%20Smith%20-%20Downhearted%20Blues%20%281923%29.ogg"}, {"name": "If You Don't, I Know Who Will – Bessie Smith (1923)", "url": "https://commons.wikimedia.org/wiki/Special:FilePath/If%20you%20don%27t%20I%20know%20who%20will%20%28Smith%2C%20Henderson%2C%201923%29.mp3"}, {"name": "Rainy Weather Blues – Bessie Smith", "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Rainy%20weather%20blues-Columbia%2014037-D-Bessie%20Smith.mp3"}, {"name": "The St. Louis Blues – Bessie Smith & Louis Armstrong (1925)", "url": "https://commons.wikimedia.org/wiki/Special:FilePath/Bessie%20Smith%20and%20Louis%20Armstrong%20-%20The%20St.%20Louis%20Blues%20%281925%29.mp3"}];
+const NCS=[{"name": "Cartoon, Jéja - On & On (feat. Daniel Levi)", "url": "music/cartoon-jeja-on-on-feat-daniel-levi.mp3"}, {"name": "DEAF KEV - Invincible", "url": "music/deaf-kev-invincible.mp3"}, {"name": "Egzod, Maestro Chives, Neoni - Royalty", "url": "music/egzod-maestro-chives-neoni-royalty.mp3"}, {"name": "Elektronomia - Sky High", "url": "music/elektronomia-sky-high.mp3"}, {"name": "Janji - Heroes Tonight (feat. Johnning)", "url": "music/janji-heroes-tonight-feat-johnning.mp3"}, {"name": "Julius Dreisig & Zeus X Crona - Invisible", "url": "music/julius-dreisig-zeus-x-crona-invisible.mp3"}, {"name": "Lost Sky - Fearless", "url": "music/lost-sky-fearless.mp3"}, {"name": "Lost Sky - Where We Started (feat. Jex)", "url": "music/lost-sky-where-we-started-feat-jex.mp3"}, {"name": "Sub Urban - Cradles", "url": "music/sub-urban-cradles.mp3"}, {"name": "Warriyo - Mortals (feat. Laura Brehm)", "url": "music/warriyo-mortals-feat-laura-brehm.mp3"}];
+const TOPICS=[{name:'Blues xưa',list:SONGS},{name:'NCS',list:NCS}];let topic=0;
+let radioOn=false,songs=SONGS,songNo=0,tagTimer,songUrl='';const player=new Audio();
+const ICON=d=>'<svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>';
+const radioBtn=el('button','',document.body);radioBtn.innerHTML=ICON('<rect x="3" y="11" width="26" height="17" rx="3"/><path d="M8 11L24 3"/><circle cx="11" cy="20" r="4.5"/><path d="M19 16h6M19 20h6M19 24h6"/>');
+radioBtn.style.cssText='position:fixed;right:12px;top:calc(42% + 60px);width:52px;height:52px;min-width:0;margin:0;padding:0;border:0;border-radius:50%;background:#0007;display:none';radioBtn.setAttribute('aria-label','Bật tắt radio');
+
+const radioTag=el('div','',document.body);radioTag.style.cssText='position:fixed;left:50%;top:30%;transform:translateX(-50%);z-index:40;padding:8px 14px;border-radius:10px;background:#000a;color:#fff;font:600 15px system-ui;text-align:center;pointer-events:none;display:none;max-width:80%';
+function showTag(t){radioTag.textContent=t;radioTag.style.display='block';clearTimeout(tagTimer);tagTimer=setTimeout(()=>radioTag.style.display='none',2400)}
+function playSong(){topicLabel();player.pause();
+ let f;for(let i=0;i<songs.length;i++){const c=songs[(songNo+i)%songs.length];if(c.url){f=c;songNo=(songNo+i)%songs.length;break}}
+ if(!f)return;
+ player.src=f.url;player.volume=[0,.4,.9][CFG.vol];player.play().catch(()=>showTag('Không phát được bài này'));showTag(f.name)}
+player.onended=()=>{songNo++;if(radioOn)playSong()};
+const topicBtn=el('button','',document.body);topicBtn.style.cssText='position:fixed;right:12px;top:calc(42% + 120px);z-index:30;min-width:0;width:auto;margin:0;padding:6px 10px;border:0;border-radius:12px;background:#000a;color:#fff;font:600 12px sans-serif;display:none';
+function topicLabel(){topicBtn.textContent='♫ '+TOPICS[topic].name}
+topicBtn.onclick=()=>{topic=(topic+1)%TOPICS.length;songs=TOPICS[topic].list;songNo=0;topicLabel();playSong()};topicLabel();
+function radioTune(){if(state!=='play')return;radioOn=!radioOn;if(radioOn)playSong();else{player.pause();showTag('Tắt radio')}}
+radioBtn.onclick=radioTune;
+addEventListener('keydown',e=>{if(e.code==='KeyB'&&!e.repeat&&!/INPUT|TEXTAREA/.test(e.target.tagName))radioTune()});
+setInterval(()=>{const play=state==='play';radioBtn.style.display=play?'block':'none';topicBtn.style.display=play&&radioOn?'block':'none';
+ if(!radioOn)return;player.volume=[0,.4,.9][CFG.vol];if(!play)player.pause();else if(player.paused&&!player.ended)player.play().catch(()=>{})},200);
+// ===== cây theo mùa =====
+const floraBase=flora.map(f=>f.material.map),seasonTex={};
+function season(tex,kind){const img=tex.image;if(!img||!img.width)return null;const key=tex.uuid+kind;if(seasonTex[key])return seasonTex[key];
+ const w=img.width,h=img.height,c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(img,0,0);
+ const im=x.getImageData(0,0,w,h),d=im.data,al=new Uint8Array(w*h);for(let i=0;i<al.length;i++)al[i]=d[i*4+3];
+ const up=Math.max(3,h>>5);
+ for(let y=0;y<h;y++)for(let X=0;X<w;X++){const i=y*w+X,j=i*4;if(al[i]<40)continue;const r=d[j],g=d[j+1],b=d[j+2],leaf=g>=r*.9&&g>b,L=.3*r+.59*g+.11*b;
+  if(kind==='autumn'){if(leaf){const n=(Math.sin((X>>4)*12.9+(y>>4)*78.2)+1)/2;d[j]=Math.min(255,L*(1.9+.3*n));d[j+1]=L*(.65+.6*n);d[j+2]=L*.2}}
+  else{const open=y<up||al[i-up*w]<60||al[i-(up>>1)*w]<60,k=open?.92:leaf?.28:.08;d[j]=r+(240-r)*k;d[j+1]=g+(246-g)*k;d[j+2]=b+(255-b)*k}}
+ x.putImageData(im,0,0);const t=new T.CanvasTexture(c);t.encoding=T.sRGBEncoding;t.anisotropy=4;return seasonTex[key]=t}
+MAPS.push(['Mùa thu',0xd9e2ea,0xffe0b0,1.15,0xdde4f0,.85,0xe0a45c,1,0xffffff,1]);PEAKS.push(0xa8642c);
+let seasonWait=false;
+function dressTrees(){const kind=mapNow===4?'snow':mapNow===5?'autumn':null;seasonWait=false;
+ flora.forEach((f,n)=>{const t=kind?season(floraBase[n],kind):floraBase[n];if(!t){seasonWait=true;return}f.material.map=t;if(mapNow===4)f.material.color.set(0xffffff);
+  if(f.customDepthMaterial){f.customDepthMaterial.map=t;f.customDepthMaterial.needsUpdate=true}})}
+// ===== mặt trời, mặt trăng, giờ trong ngày, bóng đổ =====
+const MAPHOUR=[17.3,12,22,14,10,15.5];let tod=load('tod918',-1);
+const hourNow=()=>tod>=0?tod:MAPHOUR[mapNow];
+const lerp=(a,b,k)=>a+(b-a)*k;
+function applyTime(){if(tod<0)return;const h=tod,el0=Math.sin((h-6)/12*Math.PI),day=Math.max(0,Math.min(1,el0*2.5+.35)),dusk=Math.max(0,1-Math.abs(el0)*3);
+ const sky=new T.Color(0x0b1026).lerp(new T.Color(mapNow===4?0xbfd6ea:0x8fc8f5),day).lerp(new T.Color(0xf2a878),dusk*.75);
+ scene.background.copy(sky);scene.fog.color.copy(sky);
+ sun.color.set(el0>0?0xffffff:0x9fb4ff);if(el0>0)sun.color.lerp(new T.Color(0xff9a50),dusk);sun.intensity=el0>0?lerp(.5,1.2,day):.4;
+ hemi.color.set(0xdcecff);hemi.intensity=lerp(.35,.9,day);
+ const k=lerp(.28,1,day);soil.material.color.multiplyScalar(k);flora.forEach(f=>f.material.color.multiplyScalar(k))}
+const timeMap=applyMap;applyMap=i=>{if(!MAPS[i])return;timeMap(i);if(i===2&&tod>=0){soil.material.color.set(0xdddddd);flora.forEach(f=>f.material.color.set(0xffffff))}dressTrees();applyTime()};
+const skyMat=new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{c:{value:new T.Color()},moon:{value:0}},
+ vertexShader:'varying vec2 v;void main(){v=uv*2.-1.;vec4 p=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.);p.z=p.w*.99999;gl_Position=p;}',
+ fragmentShader:'uniform vec3 c;uniform float moon;varying vec2 v;void main(){float r=length(v),d=smoothstep(.36,.33,r);vec3 col=c;if(moon>.5){float k=smoothstep(.09,.05,length(v-vec2(.1,.08)))+smoothstep(.07,.04,length(v+vec2(.12,.02)))+smoothstep(.05,.02,length(v-vec2(-.03,.17)));col*=1.-.22*k;}float a=max(d,(1.-smoothstep(.3,1.,r))*(moon>.5?.25:.55));gl_FragColor=vec4(col,a);}'});
+const orb=new T.Mesh(new T.PlaneGeometry(1,1),skyMat);orb.frustumCulled=false;scene.add(orb);
+const shade=new T.Mesh(new T.PlaneGeometry(80,700,1,175),new T.ShadowMaterial({opacity:.38,depthWrite:false}));shade.rotation.x=-Math.PI/2;shade.position.set(0,.031,250);shade.receiveShadow=true;shade.frustumCulled=false;scene.add(shade);
+sun.castShadow=true;scene.add(sun.target);{const s=sun.shadow.camera;s.left=s.bottom=-35;s.right=s.top=35;s.near=1;s.far=140;s.updateProjectionMatrix();sun.shadow.bias=-.0008}
+ren.shadowMap.type=T.PCFSoftShadowMap;
+function markShadows(){scene.traverse(o=>{if(!o.isMesh||o===shade||o===orb)return;const m=o.material,tree=flora.includes(o);
+ o.castShadow=tree||!!m&&!m.transparent&&!m.isMeshBasicMaterial&&!(o.geometry.parameters&&o.geometry.parameters.height===700)&&o!==peaks;
+ if(tree&&!o.customDepthMaterial)o.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,map:m.map,alphaTest:.35,side:T.DoubleSide})})}
+setInterval(()=>{markShadows();if(seasonWait){applyMap(mapNow)}},1000);
+const sunDir=new T.Vector3();
+(function skyLoop(){requestAnimationFrame(skyLoop);const h=hourNow(),isDay=h>=6&&h<18,a=((h-(isDay?6:18)+24)%24)/12*Math.PI;
+ sunDir.set(Math.cos(a)*.75,Math.sin(a)*.5+.12,.65).normalize();
+ orb.position.copy(cam.position).addScaledVector(sunDir,100);orb.quaternion.copy(cam.quaternion);orb.scale.setScalar(isDay?20:14);
+ skyMat.uniforms.moon.value=isDay?0:1;skyMat.uniforms.c.value.set(isDay?(Math.sin(a)<.4?0xffb060:0xfff4c0):0xe4ecff);
+ const x=carX();sun.target.position.set(x,0,8);sun.position.copy(sun.target.position).addScaledVector(sunDir.setY(Math.max(.3,sunDir.y)).normalize(),60);
+ const on=CFG.gfx>0;if(ren.shadowMap.enabled!==on){ren.shadowMap.enabled=on;shade.visible=on;scene.traverse(o=>{if(o.material)o.material.needsUpdate=true})}
+ const size=CFG.gfx>1?2048:1024;if(sun.shadow.mapSize.x!==size){sun.shadow.mapSize.set(size,size);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}}})();
+const timeSettings=settings;settings=function(back){timeSettings(back);const p=ui.querySelector('.panel'),box=el('div','',null);
+ const label=()=>'Giờ trong ngày: '+(tod<0?'theo map':Math.floor(tod)+':'+(tod%1?'30':'00'));const t=el('h3',label(),box);
+ const r=el('input','',box);r.type='range';r.min=0;r.max=23.5;r.step=.5;r.value=hourNow();r.style.width='100%';
+ r.oninput=()=>{tod=+r.value;save('tod918',tod);applyMap(mapNow);t.textContent=label()};
+ el('button','Theo map',box).onclick=()=>{tod=-1;save('tod918',tod);applyMap(mapNow);settings(back)};
+ p.insertBefore(box,p.lastChild)};
+applyMap(load('map918',0)||0);
+
 function pickRoad(i){if(!isHost())return;myRoad=i;save('road918',i);applyRoad(i);NET.sent=0}
 applyMap(myMap);applyRoad(myRoad);
 </script>
